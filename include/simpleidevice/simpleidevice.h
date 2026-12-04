@@ -1,0 +1,24 @@
+/**
+ * @file simpleidevice/simpleidevice.h
+ * @brief Umbrella header for the simpleidevice high-level API.
+ *
+ * Copyright (c) 2026 simpleidevice contributors.
+ * LGPL-2.1-or-later.
+ */
+
+#ifndef SIMPLEIDEVICE_H
+#define SIMPLEIDEVICE_H
+
+#include <simpleidevice/common.h>
+#include <simpleidevice/device.h>
+#include <simpleidevice/afc.h>
+#include <simpleidevice/installation_proxy.h>
+#include <simpleidevice/house_arrest.h>
+#include <simpleidevice/diagnostics.h>
+#include <simpleidevice/springboard.h>
+#include <simpleidevice/screenshot.h>
+#include <simpleidevice/syslog.h>
+#include <simpleidevice/notification_proxy.h>
+#include <simpleidevice/backup2.h>
+
+#endif /* SIMPLEIDEVICE_H */

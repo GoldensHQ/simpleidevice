@@ -30,4 +30,16 @@ nobase_include_HEADERS = \
 	libimobiledevice/reverse_proxy.h \
 	libimobiledevice/bt_packet_logger.h \
 	libimobiledevice/property_list_service.h \
-	libimobiledevice/service.h
+	libimobiledevice/service.h \
+	simpleidevice/common.h \
+	simpleidevice/device.h \
+	simpleidevice/afc.h \
+	simpleidevice/installation_proxy.h \
+	simpleidevice/house_arrest.h \
+	simpleidevice/diagnostics.h \
+	simpleidevice/springboard.h \
+	simpleidevice/screenshot.h \
+	simpleidevice/syslog.h \
+	simpleidevice/notification_proxy.h \
+	simpleidevice/backup2.h \
+	simpleidevice/simpleidevice.h

@@ -334,6 +334,7 @@ Makefile
 common/Makefile
 src/Makefile
 src/libimobiledevice-1.0.pc
+src/simpleidevice-1.0.pc
 include/Makefile
 tools/Makefile
 cython/Makefile

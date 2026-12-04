@@ -59,7 +59,18 @@ libimobiledevice_1_0_la_SOURCES = \
 	reverse_proxy.c reverse_proxy.h \
 	syslog_relay.c syslog_relay.h \
 	ostrace.c ostrace.h \
-	bt_packet_logger.c bt_packet_logger.h
+	bt_packet_logger.c bt_packet_logger.h \
+	backup2.c backup2.h \
+	sid_error.c \
+	sid_device.c \
+	sid_afc.c \
+	sid_installation_proxy.c \
+	sid_house_arrest.c \
+	sid_diagnostics.c \
+	sid_springboard.c \
+	sid_screenshot.c \
+	sid_syslog.c \
+	sid_notification_proxy.c
 
 if WIN32
 libimobiledevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc
@@ -67,4 +78,4 @@ libimobiledevice_1_0_la_LIBADD += -lole32 -lws2_32 -lgdi32
 endif
 
 pkgconfigdir = $(libdir)/pkgconfig
-pkgconfig_DATA = libimobiledevice-1.0.pc
+pkgconfig_DATA = libimobiledevice-1.0.pc simpleidevice-1.0.pc

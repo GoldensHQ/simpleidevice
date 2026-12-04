@@ -1,0 +1,572 @@
+/*
+ * device.c
+ * Device discovery, pairing and lockdown values.
+ *
+ * Copyright (c) 2026 simpleidevice contributors.
+ * LGPL-2.1-or-later.
+ */
+
+#include "sid_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define SID_LABEL "simpleidevice"
+
+struct sid_device_list {
+	char **udids;
+	sid_connection_t *connections;
+	size_t count;
+};
+
+static sid_connection_t map_connection(enum idevice_connection_type type)
+{
+	return (type == CONNECTION_NETWORK) ? SID_CONNECTION_NETWORK : SID_CONNECTION_USB;
+}
+
+static int connection_options(sid_connection_t connection)
+{
+	switch (connection) {
+	case SID_CONNECTION_USB:
+		return IDEVICE_LOOKUP_USBMUX;
+	case SID_CONNECTION_NETWORK:
+		return IDEVICE_LOOKUP_NETWORK;
+	case SID_CONNECTION_ANY:
+	default:
+		return IDEVICE_LOOKUP_USBMUX | IDEVICE_LOOKUP_NETWORK;
+	}
+}
+
+sid_error_t sid_device_list_new(sid_device_list_t **list)
+{
+	idevice_info_t *native = NULL;
+	int count = 0;
+	int index;
+	idevice_error_t error;
+	sid_device_list_t *result;
+
+	if (!list) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_device_list_new: list is NULL");
+	}
+	*list = NULL;
+
+	error = idevice_get_device_list_extended(&native, &count);
+	if (error != IDEVICE_E_SUCCESS) {
+		return sid_fail(sid_map_idevice_error(error),
+		                "device discovery failed: %s (%d)",
+		                idevice_strerror(error), (int)error);
+	}
+
+	result = (sid_device_list_t *)calloc(1, sizeof(struct sid_device_list));
+	if (!result) {
+		idevice_device_list_extended_free(native);
+		return sid_fail(SID_E_NO_MEMORY, "device list allocation failed");
+	}
+
+	if (count > 0) {
+		result->udids = (char **)calloc((size_t)count, sizeof(char *));
+		result->connections = (sid_connection_t *)calloc((size_t)count, sizeof(sid_connection_t));
+		if (!result->udids || !result->connections) {
+			free(result->udids);
+			free(result->connections);
+			free(result);
+			idevice_device_list_extended_free(native);
+			return sid_fail(SID_E_NO_MEMORY, "device list allocation failed");
+		}
+	}
+
+	for (index = 0; index < count; index++) {
+		idevice_info_t info = native[index];
+
+		if (!info->udid) {
+			continue;
+		}
+		result->udids[result->count] = strdup(info->udid);
+		if (!result->udids[result->count]) {
+			sid_device_list_free(result);
+			idevice_device_list_extended_free(native);
+			return sid_fail(SID_E_NO_MEMORY, "device list allocation failed");
+		}
+		result->connections[result->count] = map_connection(info->conn_type);
+		result->count++;
+	}
+
+	idevice_device_list_extended_free(native);
+	*list = result;
+	return SID_E_SUCCESS;
+}
+
+void sid_device_list_free(sid_device_list_t *list)
+{
+	size_t index;
+
+	if (!list) {
+		return;
+	}
+	for (index = 0; index < list->count; index++) {
+		free(list->udids[index]);
+	}
+	free(list->udids);
+	free(list->connections);
+	free(list);
+}
+
+size_t sid_device_list_count(const sid_device_list_t *list)
+{
+	return list ? list->count : 0;
+}
+
+sid_error_t sid_device_list_get(const sid_device_list_t *list,
+                                size_t index,
+                                const char **udid,
+                                sid_connection_t *connection)
+{
+	if (!list) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_device_list_get: list is NULL");
+	}
+	if (index >= list->count) {
+		return sid_fail(SID_E_NOT_FOUND, "device index %lu is out of range",
+		                (unsigned long)index);
+	}
+	if (udid) {
+		*udid = list->udids[index];
+	}
+	if (connection) {
+		*connection = list->connections[index];
+	}
+	return SID_E_SUCCESS;
+}
+
+size_t sid_device_list_find(const sid_device_list_t *list, const char *udid)
+{
+	size_t index;
+
+	if (!list || !udid) {
+		return (size_t)-1;
+	}
+	for (index = 0; index < list->count; index++) {
+		if (strcmp(list->udids[index], udid) == 0) {
+			return index;
+		}
+	}
+	return (size_t)-1;
+}
+
+sid_error_t sid_device_new(sid_device_t **device,
+                           const char *udid,
+                           sid_connection_t connection)
+{
+	sid_device_t *result;
+	idevice_error_t error;
+	char *native_udid = NULL;
+
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_device_new: device is NULL");
+	}
+	*device = NULL;
+
+	result = (sid_device_t *)calloc(1, sizeof(struct sid_device));
+	if (!result) {
+		return sid_fail(SID_E_NO_MEMORY, "device allocation failed");
+	}
+
+	error = idevice_new_with_options(&result->native, udid, connection_options(connection));
+	if (error != IDEVICE_E_SUCCESS) {
+		free(result);
+		return sid_fail(sid_map_idevice_error(error),
+		                "no device%s%s: %s (%d)",
+		                udid ? " with udid " : "",
+		                udid ? udid : "",
+		                idevice_strerror(error), (int)error);
+	}
+
+	error = idevice_get_udid(result->native, &native_udid);
+	if (error != IDEVICE_E_SUCCESS || !native_udid) {
+		idevice_free(result->native);
+		free(result);
+		return sid_fail(sid_map_idevice_error(error), "could not read the device UDID");
+	}
+	result->udid = native_udid;
+	result->connection = (connection == SID_CONNECTION_NETWORK) ? SID_CONNECTION_NETWORK
+	                                                            : SID_CONNECTION_USB;
+
+	*device = result;
+	return SID_E_SUCCESS;
+}
+
+void sid_device_free(sid_device_t *device)
+{
+	if (!device) {
+		return;
+	}
+	if (device->lockdown) {
+		lockdownd_client_free(device->lockdown);
+	}
+	if (device->native) {
+		idevice_free(device->native);
+	}
+	free(device->udid);
+	free(device);
+}
+
+const char *sid_device_udid(const sid_device_t *device)
+{
+	return device ? device->udid : NULL;
+}
+
+sid_connection_t sid_device_connection(const sid_device_t *device)
+{
+	return device ? device->connection : SID_CONNECTION_ANY;
+}
+
+idevice_t sid_device_native(sid_device_t *device)
+{
+	return device ? device->native : NULL;
+}
+
+sid_error_t sid_device_ensure_lockdown(sid_device_t *device)
+{
+	lockdownd_error_t error;
+
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	if (device->lockdown) {
+		return SID_E_SUCCESS;
+	}
+	error = lockdownd_client_new_with_handshake(device->native, &device->lockdown, SID_LABEL);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		device->lockdown = NULL;
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not open a lockdown session: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_ensure_lockdown_raw(sid_device_t *device)
+{
+	lockdownd_error_t error;
+
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	if (device->lockdown) {
+		return SID_E_SUCCESS;
+	}
+	error = lockdownd_client_new(device->native, &device->lockdown, SID_LABEL);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		device->lockdown = NULL;
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not open a lockdown connection: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_take_service(sid_device_t *device,
+                                    const char *identifier,
+                                    int escrow_bag,
+                                    lockdownd_service_descriptor_t *service)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	if (!service) {
+		return sid_fail(SID_E_INVALID_ARG, "service output is NULL");
+	}
+	*service = NULL;
+	if (!identifier) {
+		return sid_fail(SID_E_INVALID_ARG, "service identifier is NULL");
+	}
+
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+
+	if (escrow_bag) {
+		error = lockdownd_start_service_with_escrow_bag(device->lockdown, identifier, service);
+	} else {
+		error = lockdownd_start_service(device->lockdown, identifier, service);
+	}
+	if (error != LOCKDOWN_E_SUCCESS || !*service) {
+		*service = NULL;
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not start service %s: %s (%d)",
+		                identifier, lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_get_value(sid_device_t *device,
+                                 const char *domain,
+                                 const char *key,
+                                 plist_t *value)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	if (!value) {
+		return sid_fail(SID_E_INVALID_ARG, "value output is NULL");
+	}
+	*value = NULL;
+
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+
+	error = lockdownd_get_value(device->lockdown, domain, key, value);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not read %s%s%s: %s (%d)",
+		                domain ? domain : "lockdown",
+		                key ? " / " : "",
+		                key ? key : "",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_set_value(sid_device_t *device,
+                                 const char *domain,
+                                 const char *key,
+                                 plist_t value)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	if (!value) {
+		return sid_fail(SID_E_INVALID_ARG, "value is NULL");
+	}
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_set_value(device->lockdown, domain, key, value);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not write %s%s%s: %s (%d)",
+		                domain ? domain : "lockdown",
+		                key ? " / " : "",
+		                key ? key : "",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_remove_value(sid_device_t *device,
+                                    const char *domain,
+                                    const char *key)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_remove_value(device->lockdown, domain, key);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not remove %s%s%s: %s (%d)",
+		                domain ? domain : "lockdown",
+		                key ? " / " : "",
+		                key ? key : "",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_get_info(sid_device_t *device, plist_t *info)
+{
+	return sid_device_get_value(device, NULL, NULL, info);
+}
+
+sid_error_t sid_device_query_type(sid_device_t *device, char **type)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	if (!type) {
+		return sid_fail(SID_E_INVALID_ARG, "type output is NULL");
+	}
+	*type = NULL;
+
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_query_type(device->lockdown, type);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not query the device type: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_start_service(sid_device_t *device,
+                                     const char *identifier,
+                                     uint16_t *port,
+                                     uint8_t *ssl_enabled)
+{
+	lockdownd_service_descriptor_t service = NULL;
+	sid_error_t result;
+
+	result = sid_device_take_service(device, identifier, 0, &service);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	if (port) {
+		*port = service->port;
+	}
+	if (ssl_enabled) {
+		*ssl_enabled = service->ssl_enabled;
+	}
+	lockdownd_service_descriptor_free(service);
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_start_service_with_escrow_bag(sid_device_t *device,
+                                                     const char *identifier,
+                                                     uint16_t *port,
+                                                     uint8_t *ssl_enabled)
+{
+	lockdownd_service_descriptor_t service = NULL;
+	sid_error_t result;
+
+	result = sid_device_take_service(device, identifier, 1, &service);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	if (port) {
+		*port = service->port;
+	}
+	if (ssl_enabled) {
+		*ssl_enabled = service->ssl_enabled;
+	}
+	lockdownd_service_descriptor_free(service);
+	return SID_E_SUCCESS;
+}
+
+/* Drops a handshaked client so pair/unpair can start from a raw one. */
+static void reset_lockdown(sid_device_t *device)
+{
+	if (device->lockdown) {
+		lockdownd_client_free(device->lockdown);
+		device->lockdown = NULL;
+	}
+}
+
+sid_error_t sid_device_pair(sid_device_t *device)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	reset_lockdown(device);
+	result = sid_device_ensure_lockdown_raw(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_pair(device->lockdown, NULL);
+	reset_lockdown(device);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "pairing failed: %s (%d) — unlock the device and accept the Trust prompt",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_validate_pair(sid_device_t *device)
+{
+	sid_error_t result;
+
+	reset_lockdown(device);
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return sid_fail(result, "pairing validation failed: %s",
+		                sid_last_error() ? sid_last_error() : sid_strerror(result));
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_unpair(sid_device_t *device)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	reset_lockdown(device);
+	result = sid_device_ensure_lockdown_raw(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_unpair(device->lockdown, NULL);
+	reset_lockdown(device);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "unpair failed: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_is_paired(sid_device_t *device, int *paired)
+{
+	lockdownd_client_t probe = NULL;
+	lockdownd_error_t error;
+
+	if (!paired) {
+		return sid_fail(SID_E_INVALID_ARG, "paired output is NULL");
+	}
+	*paired = 0;
+
+	error = lockdownd_client_new_with_handshake(device->native, &probe, SID_LABEL);
+	if (probe) {
+		lockdownd_client_free(probe);
+	}
+	if (error == LOCKDOWN_E_SUCCESS) {
+		*paired = 1;
+		return SID_E_SUCCESS;
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_start_session(sid_device_t *device,
+                                     const char *host_id,
+                                     char **session_id,
+                                     int *ssl_enabled)
+{
+	lockdownd_error_t error;
+	sid_error_t result;
+
+	result = sid_device_ensure_lockdown(device);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	error = lockdownd_start_session(device->lockdown, host_id, session_id, ssl_enabled);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not start a lockdown session: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_stop_session(sid_device_t *device, const char *session_id)
+{
+	lockdownd_error_t error;
+
+	if (!device || !device->lockdown) {
+		return sid_fail(SID_E_INVALID_ARG, "no lockdown session is open");
+	}
+	error = lockdownd_stop_session(device->lockdown, session_id);
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not stop the lockdown session: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}

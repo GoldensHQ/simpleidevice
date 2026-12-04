@@ -1,0 +1,17 @@
+# Build outputs
+/build/
+*.o
+*.lo
+*.la
+*.so
+*.so.*
+*.dylib
+*.dll
+*.a
+.libs/
+.deps/
+
+# Autotools scratch space
+autom4te.cache/
+config.h.in~
+configure~
