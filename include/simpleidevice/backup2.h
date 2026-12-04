@@ -64,6 +64,28 @@ typedef struct {
 	int skip_apps;                 /**< RESTORE: skip app re-installation */
 	int verbose;                   /**< emit informational log messages */
 
+	/**
+	 * Optional payload filter for BACKUP (and incremental refreshes).
+	 *
+	 * Called once per payload the device offers, before anything is written.
+	 * Return non-zero to store the file, zero to drop it: the bytes are still
+	 * drained from the socket (the protocol has no range skip), but no file
+	 * and no directory is created for it, so a filtered backup never spends
+	 * the rejected payload's size on disk.
+	 *
+	 * The backup metadata (``Manifest.db``, ``Manifest.plist``, ``Info.plist``,
+	 * ``Status.plist``) is always kept because the restore needs it; the
+	 * caller is expected to prune the manifest to the same keep-set after the
+	 * backup (a row whose payload was dropped must not survive, or the restore
+	 * fails with MBErrorDomain/205).
+	 *
+	 * @param file_name   backup-relative path, e.g. ``HomeDomain-Library/SMS/sms.db``
+	 * @param device_name device-side path reported alongside it
+	 * @param user        the ``filter_user`` pointer
+	 */
+	int (*filter)(const char *file_name, const char *device_name, void *user);
+	void *filter_user;             /**< passed to @ref filter */
+
 	sid_progress_cb_t progress;    /**< 0..total progress (percent x 100) */
 	sid_log_cb_t log;              /**< diagnostic log sink */
 	void *user;                    /**< passed to both callbacks */

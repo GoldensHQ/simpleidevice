@@ -67,6 +67,7 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_installation_proxy.c \
 	sid_house_arrest.c \
 	sid_diagnostics.c \
+	sid_mobileconfig.c \
 	sid_springboard.c \
 	sid_screenshot.c \
 	sid_syslog.c \

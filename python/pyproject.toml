@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simpleidevice"
+version = "1.4.0"
+description = "pymobiledevice3-shaped Python API over the simpleidevice libimobiledevice fork"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "LGPL-2.1-or-later" }
+authors = [{ name = "simpleidevice contributors" }]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.urls]
+Homepage = "https://github.com/GoldensHQ/simpleidevice"
+
+[tool.setuptools]
+# The C library ships separately (make install). This wheel is only the
+# ctypes layer; ``SIMPLEIDEVICE_LIBRARY`` or the normal loader path points it
+# at libimobiledevice built from this repository.
+packages = ["simpleidevice"]
+package-dir = { "" = "." }

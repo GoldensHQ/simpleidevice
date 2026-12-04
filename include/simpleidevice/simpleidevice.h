@@ -15,6 +15,7 @@
 #include <simpleidevice/installation_proxy.h>
 #include <simpleidevice/house_arrest.h>
 #include <simpleidevice/diagnostics.h>
+#include <simpleidevice/mobileconfig.h>
 #include <simpleidevice/springboard.h>
 #include <simpleidevice/screenshot.h>
 #include <simpleidevice/syslog.h>

@@ -429,7 +429,7 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, idevice_t d
 
 		sbservices_client_t sbs = NULL;
 		if (sbservices_client_start_service(device, &sbs, SID_BACKUP2_LABEL) != SBSERVICES_E_SUCCESS) {
-			sid_log_printf(1, "Couldn't establish sbservices connection. Continuing anyway.\n");
+			sid_log_printf(2, "Couldn't establish sbservices connection. Continuing anyway.\n");
 		}
 
 		if (apps && (plist_get_node_type(apps) == PLIST_ARRAY)) {
@@ -605,32 +605,32 @@ static int write_restore_applications(plist_t info_plist, afc_client_t afc)
 
 	plist_t applications_plist = plist_dict_get_item(info_plist, "Applications");
 	if (!applications_plist) {
-		sid_log_printf(1, "No Applications in Info.plist, skipping creation of RestoreApplications.plist\n");
+		sid_log_printf(2, "No Applications in Info.plist, skipping creation of RestoreApplications.plist\n");
 		return 0;
 	}
 	plist_to_xml(applications_plist, &applications_plist_xml, &applications_plist_xml_length);
 	if (!applications_plist_xml) {
-		sid_log_printf(1, "Error preparing RestoreApplications.plist\n");
+		sid_log_printf(0, "Error preparing RestoreApplications.plist\n");
 		goto leave;
 	}
 
 	afc_error_t afc_err = 0;
 	afc_err = afc_make_directory(afc, "/iTunesRestore");
 	if (afc_err != AFC_E_SUCCESS) {
-		sid_log_printf(1, "Error creating directory /iTunesRestore, error code %d\n", afc_err);
+		sid_log_printf(0, "Error creating directory /iTunesRestore, error code %d\n", afc_err);
 		goto leave;
 	}
 
 	afc_err = afc_file_open(afc, "/iTunesRestore/RestoreApplications.plist", AFC_FOPEN_WR, &restore_applications_file);
 	if (afc_err != AFC_E_SUCCESS  || !restore_applications_file) {
-		sid_log_printf(1, "Error creating /iTunesRestore/RestoreApplications.plist, error code %d\n", afc_err);
+		sid_log_printf(0, "Error creating /iTunesRestore/RestoreApplications.plist, error code %d\n", afc_err);
 		goto leave;
 	}
 
 	uint32_t bytes_written = 0;
 	afc_err = afc_file_write(afc, restore_applications_file, applications_plist_xml, applications_plist_xml_length, &bytes_written);
 	if (afc_err != AFC_E_SUCCESS  || bytes_written != applications_plist_xml_length) {
-		sid_log_printf(1, "Error writing /iTunesRestore/RestoreApplications.plist, error code %d, wrote %u of %u bytes\n", afc_err, bytes_written, applications_plist_xml_length);
+		sid_log_printf(0, "Error writing /iTunesRestore/RestoreApplications.plist, error code %d, wrote %u of %u bytes\n", afc_err, bytes_written, applications_plist_xml_length);
 		goto leave;
 	}
 
@@ -662,7 +662,7 @@ static int mb2_status_check_snapshot_state(const char *path, const char *udid, c
 	plist_read_from_file(file_path, &status_plist, NULL);
 	free(file_path);
 	if (!status_plist) {
-		sid_log_printf(1, "Could not read Status.plist!\n");
+		sid_log_printf(2, "Could not read Status.plist!\n");
 		return ret;
 	}
 	plist_t node = plist_dict_get_item(status_plist, "SnapshotState");
@@ -674,7 +674,7 @@ static int mb2_status_check_snapshot_state(const char *path, const char *udid, c
 			free(sval);
 		}
 	} else {
-		sid_log_printf(1, "%s: ERROR could not get SnapshotState key from Status.plist!\n", __func__);
+		sid_log_printf(2, "%s: ERROR could not get SnapshotState key from Status.plist!\n", __func__);
 	}
 	plist_free(status_plist);
 	return ret;
@@ -699,7 +699,7 @@ static void do_post_notification(idevice_t device, const char *notification)
 			np_client_free(np);
 		}
 	} else {
-		sid_log_printf(1, "ERROR: Could not start service %s: %s\n", NP_SERVICE_NAME, lockdownd_strerror(ldret));
+		sid_log_printf(0, "ERROR: Could not start service %s: %s\n", NP_SERVICE_NAME, lockdownd_strerror(ldret));
 	}
 
 	if (service) {
@@ -843,7 +843,7 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 #endif
 	{
 		if (errno != ENOENT)
-			sid_log_printf(1, "%s: stat failed on '%s': %d\n", __func__, localfile, errno);
+			sid_log_printf(2, "%s: stat failed on '%s': %d\n", __func__, localfile, errno);
 		errcode = errno;
 		goto leave;
 	}
@@ -861,7 +861,7 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 
 	f = fopen(localfile, "rb");
 	if (!f) {
-		sid_log_printf(1, "%s: Error opening local file '%s': %d\n", __func__, localfile, errno);
+		sid_log_printf(2, "%s: Error opening local file '%s': %d\n", __func__, localfile, errno);
 		errcode = errno;
 		goto leave;
 	}
@@ -884,7 +884,7 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 		/* send file contents */
 		size_t r = fread(buf, 1, sizeof(buf), f);
 		if (r <= 0) {
-			sid_log_printf(1, "%s: read error\n", __func__);
+			sid_log_printf(2, "%s: read error\n", __func__);
 			errcode = errno;
 			goto leave;
 		}
@@ -893,7 +893,7 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 			goto leave_proto_err;
 		}
 		if (bytes != (uint32_t)r) {
-			sid_log_printf(1, "Error: sent only %d of %d bytes\n", bytes, (int)r);
+			sid_log_printf(0, "Error: sent only %d of %d bytes\n", bytes, (int)r);
 			goto leave_proto_err;
 		}
 		sent += r;
@@ -926,10 +926,10 @@ leave:
 		slen += length;
 		err = mobilebackup2_send_raw(mobilebackup2, (const char*)buf, slen, &bytes);
 		if (err != MOBILEBACKUP2_E_SUCCESS) {
-			sid_log_printf(1, "could not send message\n");
+			sid_log_printf(2, "could not send message\n");
 		}
 		if (bytes != slen) {
-			sid_log_printf(1, "could only send %d from %d\n", bytes, slen);
+			sid_log_printf(2, "could only send %d from %d\n", bytes, slen);
 		}
 	}
 
@@ -964,7 +964,7 @@ static void mb2_handle_send_files(mobilebackup2_client_t mobilebackup2, plist_t 
 
 		if (mb2_handle_send_file(mobilebackup2, backup_dir, str, &errplist) < 0) {
 			free(str);
-			//sid_log_printf(1, "Error when sending file '%s' to device\n", str);
+			//sid_log_printf(0, "Error when sending file '%s' to device\n", str);
 			// TODO: perhaps we can continue, we've got a multi status response?!
 			break;
 		}
@@ -1006,7 +1006,7 @@ static int mb2_receive_filename(mobilebackup2_client_t mobilebackup2, char** fil
 		}
 		if (nlen > 4096) {
 			// filename length is too large
-			sid_log_printf(1, "ERROR: %s: too large filename length (%d)!\n", __func__, nlen);
+			sid_log_printf(0, "ERROR: %s: too large filename length (%d)!\n", __func__, nlen);
 			return 0;
 		}
 
@@ -1020,7 +1020,7 @@ static int mb2_receive_filename(mobilebackup2_client_t mobilebackup2, char** fil
 		rlen = 0;
 		mobilebackup2_receive_raw(mobilebackup2, *filename, nlen, &rlen);
 		if (rlen != nlen) {
-			sid_log_printf(1, "ERROR: %s: could not read filename\n", __func__);
+			sid_log_printf(0, "ERROR: %s: could not read filename\n", __func__);
 			return 0;
 		}
 
@@ -1031,6 +1031,52 @@ static int mb2_receive_filename(mobilebackup2_client_t mobilebackup2, char** fil
 	} while(1 && !sid_cancelled());
 
 	return nlen;
+}
+
+/* Backup metadata the host may never drop: the restore reads it directly. */
+static int mb2_is_metadata_file(const char *file_name)
+{
+	const char *base;
+
+	if (!file_name) {
+		return 1;
+	}
+	base = strrchr(file_name, '/');
+	base = base ? base + 1 : file_name;
+
+	return (!strcmp(base, "Manifest.db") ||
+	        !strcmp(base, "Manifest.plist") ||
+	        !strcmp(base, "Manifest.mbdx") ||
+	        !strcmp(base, "Info.plist") ||
+	        !strcmp(base, "Status.plist"));
+}
+
+/* Create a zero-byte placeholder for a payload the keep-set filter drained.
+ * The device still moves and validates its manifest entry, and a missing file
+ * makes it fail with "Manifest references files not in backup". */
+static void mb2_touch_placeholder(const char *path)
+{
+	char *copy;
+	char *slash;
+	FILE *fp;
+
+	if (!path) {
+		return;
+	}
+	copy = strdup(path);
+	if (!copy) {
+		return;
+	}
+	slash = strrchr(copy, '/');
+	if (slash) {
+		*slash = '\0';
+		mkdir_with_parents(copy, 0755);
+	}
+	free(copy);
+	fp = fopen(path, "wb");
+	if (fp) {
+		fclose(fp);
+	}
 }
 
 static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_t message, const char *backup_dir)
@@ -1051,6 +1097,8 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 	plist_t node = NULL;
 	FILE *f = NULL;
 	unsigned int file_count = 0;
+	unsigned int skipped_count = 0;
+	int keep_file = 1;
 	int errcode = 0;
 	char *errdesc = NULL;
 
@@ -1085,6 +1133,15 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 
 		bname = string_build_path(backup_dir, fname, NULL);
 
+		keep_file = 1;
+		if (g_options && g_options->filter && !mb2_is_metadata_file(fname)) {
+			keep_file = g_options->filter(fname, dname ? dname : "",
+			                              g_options->filter_user) ? 1 : 0;
+			if (!keep_file) {
+				skipped_count++;
+			}
+		}
+
 		if (fname != NULL) {
 			free(fname);
 			fname = NULL;
@@ -1094,7 +1151,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 		nlen = 0;
 		mobilebackup2_receive_raw(mobilebackup2, (char*)&nlen, 4, &r);
 		if (r != 4) {
-			sid_log_printf(1, "ERROR: %s: could not receive code length!\n", __func__);
+			sid_log_printf(0, "ERROR: %s: could not receive code length!\n", __func__);
 			break;
 		}
 		nlen = be32toh(nlen);
@@ -1104,7 +1161,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 
 		mobilebackup2_receive_raw(mobilebackup2, &code, 1, &r);
 		if (r != 1) {
-			sid_log_printf(1, "ERROR: %s: could not receive code!\n", __func__);
+			sid_log_printf(0, "ERROR: %s: could not receive code!\n", __func__);
 			break;
 		}
 
@@ -1113,9 +1170,19 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 			PRINT_VERBOSE(1, "Found new flag %02x\n", code);
 		}
 
-		remove_file(bname);
-		f = fopen(bname, "wb");
-		while (f && (code == CODE_FILE_DATA)) {
+		if (keep_file) {
+			remove_file(bname);
+			f = fopen(bname, "wb");
+			if (!f) {
+				errcode = errno_to_device_error(errno);
+				errdesc = strerror(errno);
+				sid_log_printf(0, "Error opening '%s' for writing: %s\n", bname, errdesc);
+				break;
+			}
+		} else {
+			mb2_touch_placeholder(bname);
+		}
+		while (code == CODE_FILE_DATA) {
 			blocksize = nlen-1;
 			bdone = 0;
 			rlen = 0;
@@ -1129,7 +1196,9 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 				if ((int)r <= 0) {
 					break;
 				}
-				fwrite(buf, 1, r, f);
+				if (f) {
+					fwrite(buf, 1, r, f);
+				}
 				bdone += r;
 			}
 			if (bdone == blocksize) {
@@ -1152,12 +1221,8 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 		}
 		if (f) {
 			fclose(f);
+			f = NULL;
 			file_count++;
-		} else {
-			errcode = errno_to_device_error(errno);
-			errdesc = strerror(errno);
-			sid_log_printf(1, "Error opening '%s' for writing: %s\n", bname, errdesc);
-			break;
 		}
 		if (nlen == 0) {
 			break;
@@ -1171,7 +1236,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 			msg[r] = 0;
 			/* If sent using CODE_FILE_DATA, end marker will be CODE_ERROR_REMOTE which is not an error! */
 			if (last_code != CODE_FILE_DATA) {
-				sid_log_printf(1, "\nReceived an error message from device: %s\n", msg);
+				sid_log_printf(2, "\nReceived an error message from device: %s\n", msg);
 			}
 			free(msg);
 		}
@@ -1196,6 +1261,11 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 	if (dname != NULL)
 		free(dname);
 
+	if (skipped_count > 0) {
+		sid_log_printf(1, "Backup filter skipped %u payload%s\n",
+		               skipped_count, skipped_count == 1 ? "" : "s");
+	}
+
 	plist_t empty_plist = plist_new_dict();
 	mobilebackup2_send_status_response(mobilebackup2, errcode, errdesc, empty_plist);
 	plist_free(empty_plist);
@@ -1213,7 +1283,7 @@ static void mb2_handle_list_directory(mobilebackup2_client_t mobilebackup2, plis
 		plist_get_string_val(node, &str);
 	}
 	if (!str) {
-		sid_log_printf(1, "ERROR: Malformed DLContentsOfDirectory message\n");
+		sid_log_printf(0, "ERROR: Malformed DLContentsOfDirectory message\n");
 		// TODO error handling
 		return;
 	}
@@ -1263,7 +1333,7 @@ static void mb2_handle_list_directory(mobilebackup2_client_t mobilebackup2, plis
 	mobilebackup2_error_t err = mobilebackup2_send_status_response(mobilebackup2, 0, NULL, dirlist);
 	plist_free(dirlist);
 	if (err != MOBILEBACKUP2_E_SUCCESS) {
-		sid_log_printf(1, "Could not send status response, error %d\n", err);
+		sid_log_printf(2, "Could not send status response, error %d\n", err);
 	}
 }
 
@@ -1283,14 +1353,14 @@ static void mb2_handle_make_directory(mobilebackup2_client_t mobilebackup2, plis
 	if (mkdir_with_parents(newpath, 0755) < 0) {
 		errdesc = strerror(errno);
 		if (errno != EEXIST) {
-			sid_log_printf(1, "mkdir: %s (%d)\n", errdesc, errno);
+			sid_log_printf(2, "mkdir: %s (%d)\n", errdesc, errno);
 		}
 		errcode = errno_to_device_error(errno);
 	}
 	free(newpath);
 	mobilebackup2_error_t err = mobilebackup2_send_status_response(mobilebackup2, errcode, errdesc, NULL);
 	if (err != MOBILEBACKUP2_E_SUCCESS) {
-		sid_log_printf(1, "Could not send status response, error %d\n", err);
+		sid_log_printf(2, "Could not send status response, error %d\n", err);
 	}
 }
 
@@ -1302,13 +1372,13 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 
 	/* open source file */
 	if ((from = fopen(src, "rb")) == NULL) {
-		sid_log_printf(1, "Cannot open source path '%s'.\n", src);
+		sid_log_printf(2, "Cannot open source path '%s'.\n", src);
 		return;
 	}
 
 	/* open destination file */
 	if ((to = fopen(dst, "wb")) == NULL) {
-		sid_log_printf(1, "Cannot open destination file '%s'.\n", dst);
+		sid_log_printf(2, "Cannot open destination file '%s'.\n", dst);
 		fclose(from);
 		return;
 	}
@@ -1319,11 +1389,11 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 	}
 
 	if(fclose(from) == EOF) {
-		sid_log_printf(1, "Error closing source file.\n");
+		sid_log_printf(0, "Error closing source file.\n");
 	}
 
 	if(fclose(to) == EOF) {
-		sid_log_printf(1, "Error closing destination file.\n");
+		sid_log_printf(0, "Error closing destination file.\n");
 	}
 }
 
@@ -1337,7 +1407,7 @@ static void mb2_copy_directory_by_path(const char *src, const char *dst)
 
 	/* if src does not exist */
 	if ((stat(src, &st) < 0) || !S_ISDIR(st.st_mode)) {
-		sid_log_printf(1, "ERROR: Source directory does not exist '%s': %s (%d)\n", src, strerror(errno), errno);
+		sid_log_printf(0, "ERROR: Source directory does not exist '%s': %s (%d)\n", src, strerror(errno), errno);
 		return;
 	}
 
@@ -1345,7 +1415,7 @@ static void mb2_copy_directory_by_path(const char *src, const char *dst)
 	if ((stat(dst, &st) < 0) || !S_ISDIR(st.st_mode)) {
 		/* create it */
 		if (mkdir_with_parents(dst, 0755) < 0) {
-			sid_log_printf(1, "ERROR: Unable to create destination directory '%s': %s (%d)\n", dst, strerror(errno), errno);
+			sid_log_printf(0, "ERROR: Unable to create destination directory '%s': %s (%d)\n", dst, strerror(errno), errno);
 			return;
 		}
 	}
@@ -1387,8 +1457,26 @@ static void backup2_free_string(char **value)
 	}
 }
 
+/* The device's own ErrorDescription for the last failed DLMessageProcessMessage.
+ * It carries the actionable text ("Find My iPhone must be turned off", ...),
+ * which a caller has to be able to classify without scraping the log. */
+static char g_device_error[512];
+
+static void sid_record_device_error(const char *description)
+{
+	if (!description) {
+		g_device_error[0] = 0;
+		return;
+	}
+	strncpy(g_device_error, description, sizeof(g_device_error) - 1);
+	g_device_error[sizeof(g_device_error) - 1] = 0;
+}
+
 static sid_error_t sid_backup2_result(int result_code, sid_backup2_command_t command)
 {
+	const char *detail = g_device_error[0] ? ": " : "";
+	const char *reason = g_device_error;
+
 	if (result_code == 0) {
 		return SID_E_SUCCESS;
 	}
@@ -1397,14 +1485,14 @@ static sid_error_t sid_backup2_result(int result_code, sid_backup2_command_t com
 	}
 	switch (command) {
 	case SID_BACKUP2_RESTORE:
-		return sid_fail(SID_E_IO, "restore failed (device error code %d)",
-		                result_code < 0 ? -result_code : result_code);
+		return sid_fail(SID_E_IO, "restore failed (device error code %d)%s%s",
+		                result_code < 0 ? -result_code : result_code, detail, reason);
 	case SID_BACKUP2_BACKUP:
-		return sid_fail(SID_E_IO, "backup failed (device error code %d)",
-		                result_code < 0 ? -result_code : result_code);
+		return sid_fail(SID_E_IO, "backup failed (device error code %d)%s%s",
+		                result_code < 0 ? -result_code : result_code, detail, reason);
 	default:
-		return sid_fail(SID_E_IO, "backup2 operation failed (device error code %d)",
-		                result_code < 0 ? -result_code : result_code);
+		return sid_fail(SID_E_IO, "backup2 operation failed (device error code %d)%s%s",
+		                result_code < 0 ? -result_code : result_code, detail, reason);
 	}
 }
 
@@ -1456,6 +1544,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	passcode_requested = 0;
 	backup_domain_changed = 0;
 	overall_progress = 0;
+	sid_record_device_error(NULL);
 
 	switch (options->command) {
 	case SID_BACKUP2_BACKUP:
@@ -1713,12 +1802,21 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 
 	/* start mobilebackup service and retrieve port */
 	ldret = lockdownd_start_service_with_escrow_bag(lockdown, MOBILEBACKUP2_SERVICE_NAME, &service);
+	if (ldret != LOCKDOWN_E_SUCCESS || !service || !service->port) {
+		/* A fresh re-pair (the device wiped itself) carries no EscrowBag, so
+		 * the escrow-bag start is refused. The service itself is still
+		 * available; retry without the bag, like the desktop tools do. */
+		lockdownd_service_descriptor_free(service);
+		service = NULL;
+		ldret = lockdownd_start_service(lockdown, MOBILEBACKUP2_SERVICE_NAME, &service);
+	}
 	lockdownd_client_free(lockdown);
 	lockdown = NULL;
 	if ((ldret != LOCKDOWN_E_SUCCESS) || !service || !service->port) {
 		sid_log_printf(0, "ERROR: Could not start service %s: %s\n", MOBILEBACKUP2_SERVICE_NAME, lockdownd_strerror(ldret));
 		result = sid_fail(sid_map_lockdown_error(ldret),
-		                  "could not start %s", MOBILEBACKUP2_SERVICE_NAME);
+		                  "could not start %s: %s (%d)", MOBILEBACKUP2_SERVICE_NAME,
+		                  lockdownd_strerror(ldret), (int)ldret);
 		goto cleanup;
 	}
 
@@ -2134,6 +2232,20 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 							free(str);
 							char *oldpath = string_build_path(backup_directory, key, NULL);
 
+							struct stat st_old;
+							if (stat(oldpath, &st_old) < 0 && errno == ENOENT) {
+								/* A payload drained by the keep-set filter was never
+								 * written, but the device still asks to move it out of
+								 * the snapshot. Apple's host treats a missing item as
+								 * already handled instead of failing the whole backup. */
+								sid_log_printf(2, "Skipping missing move source '%s'\n", oldpath);
+								free(oldpath);
+								free(newpath);
+								free(key);
+								key = NULL;
+								continue;
+							}
+
 							if ((stat(newpath, &st) == 0) && S_ISDIR(st.st_mode)) {
 								rmdir_recursive(newpath);
 							} else {
@@ -2274,6 +2386,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 				plist_get_string_val(nn, &str);
 			}
 			if (error_code != 0) {
+				sid_record_device_error(str);
 				if (str) {
 					sid_log_printf(0, "ErrorCode %d: %s\n", error_code, str);
 				} else {

@@ -15,3 +15,7 @@
 autom4te.cache/
 config.h.in~
 configure~
+
+# Python bytecode
+__pycache__/
+*.pyc
