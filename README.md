@@ -287,7 +287,6 @@ We are still working on the guidelines so bear with us!
 
 ## Links
 
-* Homepage: https://libimobiledevice.org/
 * Repository: https://github.com/GoldensHQ/simpleidevice.git
 * Issue Tracker: https://github.com/GoldensHQ/simpleidevice/issues
 
