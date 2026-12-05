@@ -23,7 +23,9 @@ through the same engine the ``idevicebackup2`` tool drives.
 
 __version__ = "1.4.0"
 
-from . import errors, usbmux
+from . import errors
+from . import device  # noqa: F401  (binds device/errors before usbmux loads)
+from . import usbmux
 from .afc import AfcService, AfcFileInfo
 from .backup2 import BackupFile, Command, Mobilebackup2Service
 from .device import Connection, Device, LockdownClient, device_list, list_devices
