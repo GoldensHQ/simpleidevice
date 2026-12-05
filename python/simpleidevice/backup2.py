@@ -189,22 +189,32 @@ class Mobilebackup2Service:
         backup_directory: str = ".",
         progress_callback: Optional[Callable[[float], None]] = None,
         filter_callback: Optional[Callable[["BackupFile"], bool]] = None,
+        password: str = "",
+        unback: bool = False,
+        patch_manifest: bool = False,
     ) -> None:
-        """Back up the device into ``backup_directory/<udid>`` (async)."""
-        loop = asyncio.get_event_loop()
+        """Back up the device into ``backup_directory/<udid>`` (async).
 
-        def _progress(done: float) -> None:
-            loop.call_soon_threadsafe(progress_callback, done)
+        ``progress_callback`` receives the completion percentage (0..100). The
+        engine calls it from the worker thread, so it is marshalled back onto
+        the event loop to keep GUI thread affinity.
+        """
+        loop = asyncio.get_running_loop()
+        if progress_callback is not None:
+            def _progress(done: float) -> None:
+                loop.call_soon_threadsafe(progress_callback, done)
+        else:
+            _progress = None
 
-        await loop.run_in_executor(
-            None,
-            lambda: self.run(
-                Command.BACKUP,
-                backup_directory,
-                force_full=full,
-                progress=_progress,
-                filter_callback=filter_callback,
-            ),
+        await asyncio.to_thread(
+            self.backup_sync,
+            full=full,
+            backup_directory=backup_directory,
+            progress_callback=_progress,
+            filter_callback=filter_callback,
+            password=password,
+            unback=unback,
+            patch_manifest=patch_manifest,
         )
 
     async def get_will_encrypt(self) -> bool:
@@ -226,27 +236,55 @@ class Mobilebackup2Service:
         backup_directory: str,
         *,
         system: bool = True,
-        no_reboot: bool = True,
+        reboot: bool = False,
+        no_reboot: Optional[bool] = None,
         copy: bool = False,
+        copy_backup: Optional[bool] = None,
         settings: bool = False,
         remove: bool = False,
         skip_apps: bool = False,
-        **kwargs: Any,
+        source: Optional[str] = None,
+        password: Optional[str] = None,
+        progress_callback: Optional[Callable[[float], None]] = None,
+        progress: Optional[Callable[[float], None]] = None,
+        log: Optional[Callable[[str], None]] = None,
     ) -> None:
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
-            None,
-            lambda: self.run(
-                Command.RESTORE,
-                backup_directory,
-                system=system,
-                no_reboot=no_reboot,
-                copy=copy,
-                settings=settings,
-                remove=remove,
-                skip_apps=skip_apps,
-                **kwargs,
-            ),
+        """Restore ``backup_directory`` onto the device (async).
+
+        Accepts both the GoldenNugget call shape (``reboot``, ``source``,
+        ``progress_callback``, ``copy_backup``) and the pymobiledevice3 one
+        (``no_reboot``, ``progress``), so existing call sites keep working.
+        """
+        loop = asyncio.get_running_loop()
+        callback = progress_callback or progress
+        if callback is not None:
+            def _progress(value: float) -> None:
+                loop.call_soon_threadsafe(callback, value)
+        else:
+            _progress = None
+        if log is not None:
+            def _log(message: str) -> None:
+                loop.call_soon_threadsafe(log, message)
+        else:
+            _log = None
+        if copy_backup is not None:
+            copy = copy_backup
+        if no_reboot is None:
+            no_reboot = not reboot
+
+        await asyncio.to_thread(
+            self.restore_sync,
+            backup_directory,
+            system=system,
+            no_reboot=no_reboot,
+            copy=copy,
+            settings=settings,
+            remove=remove,
+            skip_apps=skip_apps,
+            source=source,
+            password=password,
+            progress=_progress,
+            log=_log,
         )
 
     # -- main entry point --------------------------------------------------
@@ -390,7 +428,7 @@ class Mobilebackup2Service:
             del callbacks
 
     # -- shortcuts ---------------------------------------------------------
-    def backup(
+    def backup_sync(
         self,
         full: bool = True,
         backup_directory: str = ".",
@@ -400,11 +438,7 @@ class Mobilebackup2Service:
         unback: bool = False,
         patch_manifest: bool = False,
     ) -> None:
-        """Back up the device into ``backup_directory/<udid>``.
-
-        ``progress_callback`` receives the completion percentage (0..100).
-        ``filter_callback`` decides per payload whether to store it; rejected
-        payloads are drained by the engine but never written.
+        """Blocking form of :meth:`backup` (the native engine owns the thread).
 
         Encryption is deprecated and no longer managed here; ``password`` is
         accepted for call-shape compatibility and ignored by the native engine
@@ -419,7 +453,7 @@ class Mobilebackup2Service:
             password=password or None,
         )
 
-    def restore(
+    def restore_sync(
         self,
         backup_directory: str,
         *,
@@ -429,24 +463,26 @@ class Mobilebackup2Service:
         settings: bool = False,
         remove: bool = False,
         skip_apps: bool = False,
+        source: Optional[str] = None,
         password: Optional[str] = None,
         progress: Optional[Callable[[float], None]] = None,
         log: Optional[Callable[[str], None]] = None,
         **kwargs: Any,
     ) -> None:
+        """Blocking form of :meth:`restore` (the native engine owns the thread)."""
         self.run(
             Command.RESTORE,
             backup_directory,
-            password=password,
+            source_udid=source,
             system=system,
             no_reboot=no_reboot,
             copy=copy,
             settings=settings,
             remove=remove,
             skip_apps=skip_apps,
+            password=password,
             progress=progress,
             log=log,
-            **kwargs,
         )
 
     def info(self, backup_directory: str, **kwargs: Any) -> None:
