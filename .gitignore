@@ -15,7 +15,20 @@
 autom4te.cache/
 config.h.in~
 configure~
+config.log
+config.status
+stamp-h1
+libtool
 
 # Python bytecode
 __pycache__/
 *.pyc
+*.egg-info/
+dist/
+
+# macOS
+.DS_Store
+
+# Freebuff
+.freebuff/project-id
+EOF

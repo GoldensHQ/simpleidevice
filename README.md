@@ -1,16 +1,29 @@
-# libimobiledevice
+# simpleidevice
 
-*A library to communicate with services on iOS devices using native protocols.*
+*A fork of [libimobiledevice](https://libimobiledevice.org/) (1.4.0 base) with a
+Python-friendly API and a high-level device library (backup/restore, MCInstall
+cloud configuration).*
 
-![](https://github.com/libimobiledevice/libimobiledevice/actions/workflows/build.yml/badge.svg)
+simpleidevice keeps the upstream libimobiledevice C library and command-line
+tools, and adds two layers on top of them:
+
+- A **high-level C API** (`simpleidevice/...`) with a single error space,
+  thread-local last error, and upstream error mappers, exposed through
+  `simpleidevice-1.0.pc` (it rides the existing `libimobiledevice-1.0` dylib).
+- An in-process **backup/restore engine** (`sid_backup2_run`) with log,
+  progress and cancel callbacks, so `idevicebackup2` is now a thin front-end
+  over it.
+- An **MCInstall** (`com.apple.mobile.MCInstall`) service for reading and
+  writing the device's cloud (supervision) configuration.
+- A **Python package** (`python/simpleidevice`) that is a thin `ctypes` layer
+  over the `sid_*` API, shaped like `pymobiledevice3` so existing code reads
+  the same way. 
 
 ## Features
 
 libimobiledevice is a cross-platform software library that talks the protocols
-to interact with iOS devices.
-
-Unlike other projects, it does not depend on using any existing proprietary
-libraries and does not require jailbreaking.
+to interact with iOS devices. Unlike other projects, it does not depend on using
+any existing proprietary libraries and does not require jailbreaking.
 
 Some key features are:
 
@@ -20,7 +33,10 @@ Some key features are:
 - **Utilities**: Provides various command-line utilities for device services
 - **SSL**: Allows choosing between OpenSSL, GnuTLS, or MbedTLS to handle SSL communication
 - **Network**: Supports network connections with "WiFi sync" enabled devices
-- **Python:** Provides Cython based bindings for Python
+- **Python:** Provides a `ctypes`-based package shaped like `pymobiledevice3`
+- **Backup/restore:** In-process engine with progress, logging and cancellation
+- **MCInstall:** Cloud (supervision) configuration read/write
+- **High-level C API:** Single error space with thread-local last error
 
 The implemented interfaces of many device service protocols allow applications
 to:
@@ -46,14 +62,22 @@ to:
 
 ... and much more.
 
-The library is in development since August 2007 with the goal to bring support
-for these devices to the Linux Desktop.
+## Requirements
+
+- `libplist` >= 2.3.0
+- `libusbmuxd` >= 2.0.2
+- `libimobiledevice-glue` >= 1.3.0
+- `libtatsu` >= 1.0.3
+- An SSL backend: OpenSSL (default), GnuTLS, or MbedTLS
+- Python >= 3.9 for the Python package (ctypes only; no Cython needed at
+  runtime)
 
 ## Installation / Getting started
 
-### Debian / Ubuntu Linux
+### Build the C library
 
-First install all required dependencies and build tools:
+First install all required dependencies and build tools. On Debian / Ubuntu:
+
 ```shell
 sudo apt-get install \
 	build-essential \
@@ -70,11 +94,14 @@ sudo apt-get install \
 	libssl-dev \
 	usbmuxd
 ```
-NOTE: [libtatsu](https://github.com/libimobiledevice/libtatsu) (and thus `libtatsu-dev`)
-is a new library that was just published recently, you have to
+
+NOTE: [libtatsu](https://github.com/libimobiledevice/libtatsu) (and thus
+`libtatsu-dev`) is a new library that was just published recently, you have to
 [build it from source](https://github.com/libimobiledevice/libtatsu?tab=readme-ov-file#building).
 
-If you want to optionally build the documentation or Python bindings use:
+If you want to optionally build the documentation or the legacy Cython bindings
+use:
+
 ```shell
 sudo apt-get install \
 	doxygen \
@@ -82,12 +109,14 @@ sudo apt-get install \
 ```
 
 Then clone the actual project repository:
+
 ```shell
-git clone https://github.com/libimobiledevice/libimobiledevice.git
-cd libimobiledevice
+git clone https://github.com/GoldensHQ/simpleidevice.git
+cd simpleidevice
 ```
 
 Now you can build and install it:
+
 ```shell
 ./autogen.sh
 make
@@ -96,6 +125,7 @@ sudo make install
 
 If you require a custom prefix or other option being passed to `./configure`
 you can pass them directly to `./autogen.sh` like this:
+
 ```bash
 ./autogen.sh --prefix=/opt/local --enable-debug
 make
@@ -104,6 +134,7 @@ sudo make install
 
 By default, OpenSSL will be used as TLS/SSL library. If you prefer GnuTLS,
 configure with `--with-gnutls` like this:
+
 ```bash
 ./autogen.sh --with-gnutls
 ```
@@ -113,15 +144,74 @@ configure. If mbedTLS is not installed in a default location, you need to set
 the environment variables `mbedtls_INCLUDES` to the path that contains the
 MbedTLS headers and `mbedtls_LIBDIR` to set the library path. Optionally,
 `mbedtls_LIBS` can be used to set the library names directly. Example:
+
 ```bash
 ./autogen.sh --with-mbedtls mbedtls_INCLUDES=/opt/local/include mbedtls_LIBDIR=/opt/local/lib
 ```
 
+### Python package
+
+The Python package lives in `python/`. It loads `libimobiledevice-1.0` (the
+simpleidevice build) at runtime, so build and install the C library first (or
+point `SIMPLEIDEVICE_LIBRARY` at a built copy).
+
+```shell
+cd python
+pip install -e .
+```
+
+If the library is not on the default search path, point at it:
+
+```shell
+SIMPLEIDEVICE_LIBRARY=/path/to/libimobiledevice-1.0.dylib pip install -e .
+```
+
 ## Usage
 
-Documentation about using the library in your application is not available yet.
-The "hacker way" for now is to look at the implementation of the included
-utilities.
+### Python
+
+```python
+from simpleidevice import LockdownClient, list_devices
+from simpleidevice.afc import AfcService
+from simpleidevice.backup2 import Mobilebackup2Service
+from simpleidevice.services import MobileConfigService
+
+devices = list_devices()
+client = LockdownClient()
+print(client.get_info())
+
+afc = AfcService(client)
+print(afc.listdir("/"))
+
+backup = Mobilebackup2Service(client)
+backup.backup("/tmp/backups", full=True)
+```
+
+MCInstall cloud (supervision) configuration is asynchronous:
+
+```python
+import asyncio
+from simpleidevice.services import MobileConfigService
+
+
+async def main():
+    async with MobileConfigService(client) as mc:
+        config = await mc.get_cloud_configuration()
+        print(config)
+
+
+asyncio.run(main())
+```
+
+### C
+
+Compile against the high-level API with pkg-config:
+
+```shell
+pkg-config --cflags --libs simpleidevice
+```
+
+The umbrella header is `<simpleidevice/simpleidevice.h>`.
 
 ### Utilities
 
@@ -152,10 +242,28 @@ The library bundles the following command-line utilities in the tools directory:
 
 Please consult the usage information or manual pages of each utility for a
 documentation of available command line options and usage examples like this:
+
 ```shell
 ideviceinfo --help
 man ideviceinfo
 ```
+
+## High-level C API modules
+
+| Header                           | Purpose                                      |
+| -------------------------------- | -------------------------------------------- |
+| `simpleidevice/common.h`         | Shared types, error codes, logging helpers   |
+| `simpleidevice/device.h`         | Device discovery, lockdown, pairing          |
+| `simpleidevice/afc.h`            | AFC filesystem access                       |
+| `simpleidevice/installation_proxy.h` | App installation / management           |
+| `simpleidevice/house_arrest.h`   | App container / document access             |
+| `simpleidevice/diagnostics.h`    | Diagnostics relay                           |
+| `simpleidevice/springboard.h`    | SpringBoard icon state / wallpaper          |
+| `simpleidevice/screenshot.h`     | Screenshots                                 |
+| `simpleidevice/syslog.h`         | Syslog relay                                |
+| `simpleidevice/notification_proxy.h` | Notification proxy                      |
+| `simpleidevice/backup2.h`        | Backup / restore engine                     |
+| `simpleidevice/mobileconfig.h`   | MCInstall cloud (supervision) configuration |
 
 ## Contributing
 
@@ -169,6 +277,7 @@ If you plan to contribute larger changes or a major refactoring, please create a
 ticket first to discuss the idea upfront to ensure less effort for everyone.
 
 Please make sure your contribution adheres to:
+
 * Try to follow the code style of the project
 * Commit messages should describe the change well without being too short
 * Try to split larger changes into individual commits of a common domain
@@ -179,16 +288,14 @@ We are still working on the guidelines so bear with us!
 ## Links
 
 * Homepage: https://libimobiledevice.org/
-* Repository: https://github.com/libimobiledevice/libimobiledevice.git
-* Repository (Mirror): https://git.libimobiledevice.org/libimobiledevice.git
-* Issue Tracker: https://github.com/libimobiledevice/libimobiledevice/issues
-* Mailing List: https://lists.libimobiledevice.org/mailman/listinfo/libimobiledevice-devel
-* Twitter: https://twitter.com/libimobiledev
+* Repository: https://github.com/GoldensHQ/simpleidevice.git
+* Issue Tracker: https://github.com/GoldensHQ/simpleidevice/issues
 
 ## License
 
-This library and utilities are licensed under the [GNU Lesser General Public License v2.1](https://www.gnu.org/licenses/lgpl-2.1.en.html),
-also included in the repository in the `COPYING` file.
+This library and utilities are licensed under the [GNU Lesser General Public
+License v2.1](https://www.gnu.org/licenses/lgpl-2.1.en.html), also included in
+the repository in the `COPYING` file.
 
 ## Credits
 
@@ -198,4 +305,4 @@ iPadOS, tvOS, watchOS, and macOS are trademarks of Apple Inc.
 This project is an independent software and has not been authorized, sponsored,
 or otherwise approved by Apple Inc.
 
-README Updated on: 2024-10-22
+README Updated on: 2026-12-05

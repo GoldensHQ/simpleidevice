@@ -22,6 +22,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/GoldensHQ/simpleidevice"
+Repository = "https://github.com/GoldensHQ/simpleidevice"
 
 [tool.setuptools]
 # The C library ships separately (make install). This wheel is only the
