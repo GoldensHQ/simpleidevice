@@ -23,30 +23,54 @@ through the same engine the ``idevicebackup2`` tool drives.
 
 __version__ = "1.4.0"
 
-from . import errors
-from . import device  # noqa: F401  (binds device/errors before usbmux loads)
-from . import usbmux
-from .afc import AfcService, AfcFileInfo
-from .backup2 import BackupFile, Command, Mobilebackup2Service
-from .device import Connection, Device, LockdownClient, device_list, list_devices
-from .errors import (
-    AfcError,
-    BackupError,
-    DeviceLockedError,
-    DeviceNotFoundError,
-    NotPairedError,
-    PasswordRequiredError,
-    SimpleIDeviceError,
+import importlib
+
+# Submodules that may be imported lazily.  Keeping these out of the module's
+# top level avoids re-entering the package (and the "partially initialized
+# module" circular import) when a single submodule such as ``_library`` is
+# imported in isolation, e.g. by the engine load check in the build scripts.
+_LAZY_SUBMODULES = (
+    "errors",
+    "exceptions",
+    "device",
+    "usbmux",
+    "afc",
+    "backup2",
+    "services",
+    "lockdown",
+    "ca",
+    "irecv_devices",
+    "service_connection",
+    "remote",
+    "_api",
+    "_library",
+    "_plist",
 )
-from .services import (
-    DiagnosticsService,
-    HouseArrestService,
-    InstallationProxyService,
-    NotificationProxyService,
-    ScreenshotService,
-    SpringBoardService,
-    SyslogService,
-)
+
+
+def __getattr__(name: str):
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f".{name}", __name__)
+        globals()[name] = module
+        return module
+    # Fall back to attributes exported by the lazily loaded submodules.
+    for modname in ("device", "errors", "exceptions", "afc", "backup2",
+                    "services", "usbmux", "lockdown", "ca", "irecv_devices",
+                    "service_connection"):
+        try:
+            module = importlib.import_module(f".{modname}", __name__)
+        except (ImportError, ModuleNotFoundError):
+            continue
+        if hasattr(module, name):
+            value = getattr(module, name)
+            globals()[name] = value
+            return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_LAZY_SUBMODULES) | set(__all__))
+
 
 __all__ = [
     "AfcError",
