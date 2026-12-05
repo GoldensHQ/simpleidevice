@@ -42,7 +42,11 @@ typedef SSIZE_T ssize_t;
   #ifdef LIBIMOBILEDEVICE_STATIC
     #define LIBIMOBILEDEVICE_API
   #elif defined(_WIN32)
-    #define LIBIMOBILEDEVICE_API __declspec(dllimport)
+    #ifdef DLL_EXPORT
+      #define LIBIMOBILEDEVICE_API __declspec(dllexport)
+    #else
+      #define LIBIMOBILEDEVICE_API __declspec(dllimport)
+    #endif
   #else
     #define LIBIMOBILEDEVICE_API
   #endif

@@ -32,7 +32,7 @@ extern "C" {
 #  ifdef SIMPLEIDEVICE_STATIC
 #    define SIMPLEIDEVICE_API
 #  elif defined(_WIN32)
-#    ifdef SIMPLEIDEVICE_BUILD
+#    if defined(SIMPLEIDEVICE_BUILD) || defined(DLL_EXPORT)
 #      define SIMPLEIDEVICE_API __declspec(dllexport)
 #    else
 #      define SIMPLEIDEVICE_API __declspec(dllimport)
