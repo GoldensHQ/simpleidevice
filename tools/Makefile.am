@@ -31,8 +31,10 @@ bin_PROGRAMS = \
 	idevicedevmodectl \
 	idevicenotificationproxy \
 	idevicecrashreport \
-	idevicesetlocation \
+		idevicesetlocation\
+	ideviceinstaller\
 	afcclient
+
 
 idevicebtlogger_SOURCES = idevicebtlogger.c
 idevicebtlogger_CFLAGS = $(AM_CFLAGS)
@@ -133,6 +135,11 @@ idevicesetlocation_SOURCES = idevicesetlocation.c
 idevicesetlocation_CFLAGS = $(AM_CFLAGS)
 idevicesetlocation_LDFLAGS = $(AM_LDFLAGS)
 idevicesetlocation_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+
+ideviceinstaller_SOURCES = ideviceinstaller.c
+ideviceinstaller_CFLAGS = $(AM_CFLAGS) $(libzip_CFLAGS)
+ideviceinstaller_LDFLAGS = $(AM_LDFLAGS) $(libzip_LIBS)
+ideviceinstaller_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 
 afcclient_SOURCES = afcclient.c
 afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)

@@ -231,6 +231,7 @@ The library bundles the following command-line utilities in the tools directory:
 | `ideviceenterrecovery`     | Make a device enter recovery mode                                  |
 | `ideviceimagemounter`      | Mount disk images on the device                                    |
 | `ideviceinfo`              | Show information about a connected device                          |
+| `ideviceinstaller`         | Install, upgrade, uninstall and list apps on a device              |
 | `idevicename`              | Display or set the device name                                     |
 | `idevicenotificationproxy` | Post or observe notifications on a device                          |
 | `idevicepair`              | Manage host pairings with devices and usbmuxd                      |

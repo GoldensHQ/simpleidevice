@@ -45,6 +45,7 @@ PKG_CHECK_MODULES(libusbmuxd, libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION)
 PKG_CHECK_MODULES(libplist, libplist-2.0 >= $LIBPLIST_VERSION)
 PKG_CHECK_MODULES(limd_glue, libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION)
 PKG_CHECK_MODULES(libtatsu, libtatsu-1.0 >= $LIBTATSU_VERSION)
+PKG_CHECK_MODULES(libzip, libzip >= 0.10)
 AC_ARG_WITH([readline],
             [AS_HELP_STRING([--without-readline],
             [build without support for libreadline (default is yes)])],

@@ -11,6 +11,7 @@ AM_CFLAGS = \
 	$(PTHREAD_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libplist_CFLAGS) \
+	$(libzip_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
 AM_LDFLAGS = \
@@ -18,6 +19,7 @@ AM_LDFLAGS = \
 	$(PTHREAD_LIBS) \
 	$(libusbmuxd_LIBS) \
 	$(libplist_LIBS) \
+	$(libzip_LIBS) \
 	$(limd_glue_LIBS)
 
 lib_LTLIBRARIES = libimobiledevice-1.0.la

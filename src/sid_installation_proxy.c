@@ -8,9 +8,16 @@
 
 #include "sid_internal.h"
 
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+
+#include <zip.h>
+
+#define SID_STAGING_DIR "PublicStaging"
 
 struct sid_instproxy {
 	idevice_t native;
@@ -240,6 +247,437 @@ sid_error_t sid_instproxy_get_path(sid_instproxy_t *proxy,
 		                bundle_id, sid_instproxy_strerror(error), (int)error);
 	}
 	return SID_E_SUCCESS;
+}
+
+/* ------------------------------------------------------------------ */
+/* Package installation (ideviceinstaller semantics)                  */
+/* ------------------------------------------------------------------ */
+
+static char *sid_path_join(const char *base, const char *name)
+{
+	size_t length = strlen(base) + strlen(name) + 2;
+	char *joined = (char *)malloc(length);
+
+	if (!joined) {
+		return NULL;
+	}
+	snprintf(joined, length, "%s/%s", base, name);
+	return joined;
+}
+
+static int sid_is_directory(const char *path)
+{
+	struct stat status;
+
+	if (stat(path, &status) != 0) {
+		return 0;
+	}
+	return S_ISDIR(status.st_mode) ? 1 : 0;
+}
+
+static sid_error_t sid_open_afc(sid_instproxy_t *proxy, sid_afc_t **afc)
+{
+	lockdownd_client_t lockdown = NULL;
+	lockdownd_service_descriptor_t service = NULL;
+	afc_client_t client = NULL;
+	lockdownd_error_t error;
+
+	error = lockdownd_client_new_with_handshake(proxy->native, &lockdown, "simpleidevice");
+	if (error != LOCKDOWN_E_SUCCESS) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not open lockdownd: %s (%d)",
+		                lockdownd_strerror(error), (int)error);
+	}
+
+	error = lockdownd_start_service(lockdown, AFC_SERVICE_NAME, &service);
+	lockdownd_client_free(lockdown);
+	if (error != LOCKDOWN_E_SUCCESS || !service) {
+		return sid_fail(sid_map_lockdown_error(error),
+		                "could not start %s: %s (%d)",
+		                AFC_SERVICE_NAME, lockdownd_strerror(error), (int)error);
+	}
+
+	if (afc_client_new(proxy->native, service, &client) != AFC_E_SUCCESS) {
+		lockdownd_service_descriptor_free(service);
+		return sid_fail(SID_E_CONNECTION, "could not connect to AFC for staging");
+	}
+	lockdownd_service_descriptor_free(service);
+
+	*afc = sid_afc_wrap(proxy->native, client, NULL);
+	if (!*afc) {
+		return sid_fail(SID_E_NO_MEMORY, "AFC staging handle allocation failed");
+	}
+	return SID_E_SUCCESS;
+}
+
+static sid_error_t sid_prepare_staging(sid_afc_t *afc)
+{
+	sid_error_t result = sid_afc_mkdir_p(afc, SID_STAGING_DIR);
+
+	if (result != SID_E_SUCCESS) {
+		return sid_fail(result, "could not create %s on the device", SID_STAGING_DIR);
+	}
+	return SID_E_SUCCESS;
+}
+
+static sid_error_t sid_plist_file(const char *path, plist_t *out)
+{
+	FILE *file;
+	char *buffer;
+	struct stat status;
+	size_t read;
+	plist_t node = NULL;
+
+	*out = NULL;
+	if (stat(path, &status) != 0) {
+		return sid_fail(SID_E_IO, "could not stat %s: %s", path, strerror(errno));
+	}
+	if (status.st_size <= 0) {
+		return sid_fail(SID_E_INVALID_CONF, "%s is empty", path);
+	}
+
+	file = fopen(path, "rb");
+	if (!file) {
+		return sid_fail(SID_E_IO, "could not open %s: %s", path, strerror(errno));
+	}
+	buffer = (char *)malloc((size_t)status.st_size);
+	if (!buffer) {
+		fclose(file);
+		return sid_fail(SID_E_NO_MEMORY, "Info.plist buffer allocation failed");
+	}
+	read = fread(buffer, 1, (size_t)status.st_size, file);
+	fclose(file);
+	if (read != (size_t)status.st_size) {
+		free(buffer);
+		return sid_fail(SID_E_IO, "could not read %s", path);
+	}
+
+	if (plist_from_memory(buffer, (uint32_t)read, &node, NULL) != PLIST_ERR_SUCCESS || !node) {
+		free(buffer);
+		return sid_fail(SID_E_INVALID_CONF, "could not parse %s", path);
+	}
+	free(buffer);
+	*out = node;
+	return SID_E_SUCCESS;
+}
+
+static char *sid_info_string(plist_t info, const char *key)
+{
+	plist_t node = plist_dict_get_item(info, key);
+	char *value = NULL;
+
+	if (!node) {
+		return NULL;
+	}
+	plist_get_string_val(node, &value);
+	return value;
+}
+
+static int sid_has_suffix_ci(const char *text, const char *suffix)
+{
+	size_t text_length = strlen(text);
+	size_t suffix_length = strlen(suffix);
+	size_t index;
+
+	if (text_length < suffix_length) {
+		return 0;
+	}
+	text += text_length - suffix_length;
+	for (index = 0; index < suffix_length; index++) {
+		char a = text[index], b = suffix[index];
+		if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+		if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+		if (a != b) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static sid_error_t sid_stage_directory(sid_afc_t *afc, const char *package_path,
+                                       char **remote_out, plist_t options)
+{
+	const char *name = strrchr(package_path, '/');
+	char *info_path;
+	plist_t info = NULL;
+	sid_error_t result;
+
+	name = name ? name + 1 : package_path;
+	*remote_out = sid_path_join(SID_STAGING_DIR, name);
+	if (!*remote_out) {
+		return sid_fail(SID_E_NO_MEMORY, "package path allocation failed");
+	}
+
+	info_path = sid_path_join(package_path, "Info.plist");
+	if (!info_path) {
+		free(*remote_out);
+		*remote_out = NULL;
+		return sid_fail(SID_E_NO_MEMORY, "Info.plist path allocation failed");
+	}
+	result = sid_plist_file(info_path, &info);
+	free(info_path);
+	if (result != SID_E_SUCCESS) {
+		free(*remote_out);
+		*remote_out = NULL;
+		return result;
+	}
+	plist_free(info);
+
+	plist_dict_set_item(options, "PackageType", plist_new_string("Developer"));
+
+	result = sid_afc_push(afc, package_path, *remote_out, NULL, NULL);
+	if (result != SID_E_SUCCESS) {
+		free(*remote_out);
+		*remote_out = NULL;
+	}
+	return result;
+}
+
+/* Reads one archive entry whole. Returns 0 on success. */
+static int sid_zip_entry(zip_t *archive, const char *name, char **out, size_t *size)
+{
+	struct zip_stat status;
+	struct zip_file *file;
+	zip_int64_t read;
+	char *buffer;
+
+	*out = NULL;
+	*size = 0;
+	zip_stat_init(&status);
+	if (zip_stat(archive, name, 0, &status) != 0 || status.size == 0) {
+		return -1;
+	}
+	file = zip_fopen(archive, name, 0);
+	if (!file) {
+		return -1;
+	}
+	buffer = (char *)malloc((size_t)status.size);
+	if (!buffer) {
+		zip_fclose(file);
+		return -1;
+	}
+	read = zip_fread(file, buffer, status.size);
+	zip_fclose(file);
+	if (read < 0 || (zip_uint64_t)read != status.size) {
+		free(buffer);
+		return -1;
+	}
+	*out = buffer;
+	*size = (size_t)status.size;
+	return 0;
+}
+
+/* Finds the "Payload/<name>.app/Info.plist" entry. Caller frees. */
+static char *sid_zip_app_info(zip_t *archive)
+{
+	zip_int64_t count = zip_get_num_entries(archive, 0);
+	zip_int64_t index;
+
+	for (index = 0; index < count; index++) {
+		const char *name = zip_get_name(archive, index, 0);
+		const char *rest;
+
+		if (!name || strncmp(name, "Payload/", 8) != 0) {
+			continue;
+		}
+		rest = name + 8;
+		if (!sid_has_suffix_ci(rest, ".app/Info.plist")) {
+			continue;
+		}
+		/* The app bundle itself must sit directly inside Payload/. */
+		{
+			const char *slash = strchr(rest, '/');
+			size_t expected = strlen(rest) - strlen(".app/Info.plist") + 4;
+
+			if (!slash || (size_t)(slash - rest) != expected) {
+				continue;
+			}
+		}
+		return strdup(name);
+	}
+	return NULL;
+}
+
+static sid_error_t sid_stage_ipa(sid_afc_t *afc, const char *package_path,
+                                 char **remote_out, plist_t options)
+{
+	zip_t *archive;
+	int error_code = 0;
+	char *info_entry = NULL;
+	char *info_bytes = NULL;
+	size_t info_size = 0;
+	char *metadata_bytes = NULL;
+	size_t metadata_size = 0;
+	char *sinf_bytes = NULL;
+	size_t sinf_size = 0;
+	char *sinf_entry = NULL;
+	char *bundle_id = NULL;
+	char *executable = NULL;
+	plist_t info = NULL;
+	sid_error_t result = SID_E_SUCCESS;
+
+	archive = zip_open(package_path, 0, &error_code);
+	if (!archive) {
+		return sid_fail(SID_E_INVALID_CONF, "could not open %s as a zip archive (%d)",
+		                package_path, error_code);
+	}
+
+	info_entry = sid_zip_app_info(archive);
+	if (!info_entry) {
+		result = sid_fail(SID_E_INVALID_CONF,
+		                  "%s has no Payload/<name>.app/Info.plist", package_path);
+		goto done;
+	}
+	if (sid_zip_entry(archive, info_entry, &info_bytes, &info_size) != 0) {
+		result = sid_fail(SID_E_INVALID_CONF, "could not read %s from %s",
+		                  info_entry, package_path);
+		goto done;
+	}
+	if (plist_from_memory(info_bytes, (uint32_t)info_size, &info, NULL) != PLIST_ERR_SUCCESS || !info) {
+		result = sid_fail(SID_E_INVALID_CONF, "could not parse %s", info_entry);
+		goto done;
+	}
+
+	bundle_id = sid_info_string(info, "CFBundleIdentifier");
+	executable = sid_info_string(info, "CFBundleExecutable");
+	if (!bundle_id || !*bundle_id) {
+		result = sid_fail(SID_E_INVALID_CONF, "%s has no CFBundleIdentifier", info_entry);
+		goto done;
+	}
+
+	*remote_out = sid_path_join(SID_STAGING_DIR, bundle_id);
+	if (!*remote_out) {
+		result = sid_fail(SID_E_NO_MEMORY, "package path allocation failed");
+		goto done;
+	}
+
+	/* Thinning metadata travels alongside the archive, as in ideviceinstaller. */
+	if (sid_zip_entry(archive, "iTunesMetadata.plist", &metadata_bytes, &metadata_size) == 0 &&
+	    metadata_size > 0) {
+		plist_dict_set_item(options, "iTunesMetadata",
+		                    plist_new_data(metadata_bytes, (uint64_t)metadata_size));
+	}
+	if (executable && *executable) {
+		size_t length = strlen(info_entry) - strlen("Info.plist") + strlen(executable) + 20;
+		sinf_entry = (char *)malloc(length);
+		if (sinf_entry) {
+			snprintf(sinf_entry, length, "%.*sSC_Info/%s.sinf",
+			         (int)(strlen(info_entry) - strlen("Info.plist")), info_entry,
+			         executable);
+			if (sid_zip_entry(archive, sinf_entry, &sinf_bytes, &sinf_size) == 0 && sinf_size > 0) {
+				plist_dict_set_item(options, "ApplicationSINF",
+				                    plist_new_data(sinf_bytes, (uint64_t)sinf_size));
+			}
+		}
+	}
+
+	plist_dict_set_item(options, "CFBundleIdentifier", plist_new_string(bundle_id));
+
+	result = sid_afc_write_from_file(afc, *remote_out, package_path);
+	if (result != SID_E_SUCCESS) {
+		free(*remote_out);
+		*remote_out = NULL;
+	}
+
+done:
+	free(metadata_bytes);
+	free(sinf_bytes);
+	free(sinf_entry);
+	free(info_bytes);
+	free(info_entry);
+	free(bundle_id);
+	free(executable);
+	if (info) {
+		plist_free(info);
+	}
+	zip_close(archive);
+	return result;
+}
+
+static sid_error_t sid_install_package(sid_instproxy_t *proxy,
+                                       const char *package_path,
+                                       int upgrade,
+                                       sid_log_cb_t log,
+                                       void *user)
+{
+	struct instproxy_log_bridge bridge;
+	sid_afc_t *afc = NULL;
+	plist_t options = NULL;
+	char *remote = NULL;
+	int is_directory;
+	instproxy_error_t error;
+	sid_error_t result;
+
+	if (!proxy || !package_path || !*package_path) {
+		return sid_fail(SID_E_INVALID_ARG, "install_package: invalid argument");
+	}
+
+	is_directory = sid_is_directory(package_path);
+	if (!is_directory && !sid_has_suffix_ci(package_path, ".ipa")) {
+		return sid_fail(SID_E_INVALID_ARG,
+		                "%s is neither an .ipa archive nor an .app directory",
+		                package_path);
+	}
+
+	result = sid_open_afc(proxy, &afc);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	result = sid_prepare_staging(afc);
+	if (result != SID_E_SUCCESS) {
+		goto done;
+	}
+
+	options = plist_new_dict();
+	if (!options) {
+		result = sid_fail(SID_E_NO_MEMORY, "install options allocation failed");
+		goto done;
+	}
+
+	result = is_directory
+	           ? sid_stage_directory(afc, package_path, &remote, options)
+	           : sid_stage_ipa(afc, package_path, &remote, options);
+	if (result != SID_E_SUCCESS) {
+		goto done;
+	}
+
+	bridge.log = log;
+	bridge.user = user;
+	error = upgrade
+	          ? instproxy_upgrade(proxy->client, remote, options, instproxy_status_bridge, &bridge)
+	          : instproxy_install(proxy->client, remote, options, instproxy_status_bridge, &bridge);
+	if (error != INSTPROXY_E_SUCCESS) {
+		result = sid_fail(sid_map_instproxy_error(error),
+		                  "could not %s %s: %s (%d)",
+		                  upgrade ? "upgrade" : "install", package_path,
+		                  sid_instproxy_strerror(error), (int)error);
+	}
+
+done:
+	if (options) {
+		plist_free(options);
+	}
+	free(remote);
+	if (afc) {
+		sid_afc_free(afc);
+	}
+	return result;
+}
+
+sid_error_t sid_instproxy_install_package(sid_instproxy_t *proxy,
+                                          const char *package_path,
+                                          sid_log_cb_t log,
+                                          void *user)
+{
+	return sid_install_package(proxy, package_path, 0, log, user);
+}
+
+sid_error_t sid_instproxy_upgrade_package(sid_instproxy_t *proxy,
+                                          const char *package_path,
+                                          sid_log_cb_t log,
+                                          void *user)
+{
+	return sid_install_package(proxy, package_path, 1, log, user);
 }
 
 sid_error_t sid_instproxy_check_capabilities(sid_instproxy_t *proxy,

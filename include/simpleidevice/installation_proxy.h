@@ -56,6 +56,27 @@ SIMPLEIDEVICE_API sid_error_t sid_instproxy_upgrade(sid_instproxy_t *proxy,
                                                     sid_log_cb_t log,
                                                     void *user);
 
+/**
+ * Installs a host-side package.
+ *
+ * Unlike sid_instproxy_install(), @p package_path is a path on this machine:
+ * either a signed ``.ipa`` archive or an extracted ``.app`` directory.  The
+ * bundle is staged into ``PublicStaging`` over AFC (archives are uploaded
+ * whole, with their ``iTunesMetadata.plist``/``SINF`` attached as install
+ * options) and then handed to installation_proxy, which is what
+ * ``ideviceinstaller install`` does.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_instproxy_install_package(sid_instproxy_t *proxy,
+                                                            const char *package_path,
+                                                            sid_log_cb_t log,
+                                                            void *user);
+
+/** Upgrades an installed bundle from a host-side .ipa or .app package. */
+SIMPLEIDEVICE_API sid_error_t sid_instproxy_upgrade_package(sid_instproxy_t *proxy,
+                                                            const char *package_path,
+                                                            sid_log_cb_t log,
+                                                            void *user);
+
 /** Uninstalls a bundle. */
 SIMPLEIDEVICE_API sid_error_t sid_instproxy_uninstall(sid_instproxy_t *proxy,
                                                       const char *bundle_id,

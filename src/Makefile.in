@@ -410,6 +410,8 @@ libtatsu_CFLAGS = @libtatsu_CFLAGS@
 libtatsu_LIBS = @libtatsu_LIBS@
 libusbmuxd_CFLAGS = @libusbmuxd_CFLAGS@
 libusbmuxd_LIBS = @libusbmuxd_LIBS@
+libzip_CFLAGS = @libzip_CFLAGS@
+libzip_LIBS = @libzip_LIBS@
 limd_glue_CFLAGS = @limd_glue_CFLAGS@
 limd_glue_LIBS = @limd_glue_LIBS@
 localedir = @localedir@
@@ -454,6 +456,7 @@ AM_CFLAGS = \
 	$(PTHREAD_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libplist_CFLAGS) \
+	$(libzip_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
 AM_LDFLAGS = \
@@ -461,6 +464,7 @@ AM_LDFLAGS = \
 	$(PTHREAD_LIBS) \
 	$(libusbmuxd_LIBS) \
 	$(libplist_LIBS) \
+	$(libzip_LIBS) \
 	$(limd_glue_LIBS)
 
 lib_LTLIBRARIES = libimobiledevice-1.0.la

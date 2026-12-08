@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 from typing import Any, Callable, Optional
 
 from .. import errors
@@ -97,6 +98,31 @@ class InstallationProxyService(_Service):
         errors.check(
             lib().sid_instproxy_upgrade(
                 self.handle, package_path.encode("utf-8"), callback, user
+            )
+        )
+        del keep
+
+    def install_package(
+        self, package_path: str, log: Optional[Callable[[str], None]] = None
+    ) -> None:
+        """Stage and install a host-side ``.ipa`` or ``.app`` package."""
+        callback, user, keep = _log_bridge(log)
+        errors.check(
+            lib().sid_instproxy_install_package(
+                self.handle, os.fspath(package_path).encode("utf-8"), callback, user
+            )
+        )
+        del keep
+
+    install_from_local = install_package
+
+    def upgrade_package(
+        self, package_path: str, log: Optional[Callable[[str], None]] = None
+    ) -> None:
+        callback, user, keep = _log_bridge(log)
+        errors.check(
+            lib().sid_instproxy_upgrade_package(
+                self.handle, os.fspath(package_path).encode("utf-8"), callback, user
             )
         )
         del keep

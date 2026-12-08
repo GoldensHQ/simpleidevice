@@ -99,7 +99,8 @@ bin_PROGRAMS = idevicebtlogger$(EXEEXT) idevice_id$(EXEEXT) \
 	idevicedebugserverproxy$(EXEEXT) idevicediagnostics$(EXEEXT) \
 	idevicedebug$(EXEEXT) idevicedevmodectl$(EXEEXT) \
 	idevicenotificationproxy$(EXEEXT) idevicecrashreport$(EXEEXT) \
-	idevicesetlocation$(EXEEXT) afcclient$(EXEEXT)
+	idevicesetlocation$(EXEEXT) ideviceinstaller$(EXEEXT) \
+	afcclient$(EXEEXT)
 @HAVE_READLINE_TRUE@am__append_1 = $(readline_CFLAGS)
 @HAVE_READLINE_TRUE@am__append_2 = $(readline_LIBS)
 subdir = tools
@@ -211,6 +212,13 @@ ideviceinfo_OBJECTS = $(am_ideviceinfo_OBJECTS)
 ideviceinfo_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
 	$(LIBTOOLFLAGS) --mode=link $(CCLD) $(ideviceinfo_CFLAGS) \
 	$(CFLAGS) $(ideviceinfo_LDFLAGS) $(LDFLAGS) -o $@
+am_ideviceinstaller_OBJECTS =  \
+	ideviceinstaller-ideviceinstaller.$(OBJEXT)
+ideviceinstaller_OBJECTS = $(am_ideviceinstaller_OBJECTS)
+ideviceinstaller_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
+	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
+	$(ideviceinstaller_CFLAGS) $(CFLAGS) \
+	$(ideviceinstaller_LDFLAGS) $(LDFLAGS) -o $@
 am_idevicename_OBJECTS = idevicename-idevicename.$(OBJEXT)
 idevicename_OBJECTS = $(am_idevicename_OBJECTS)
 idevicename_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
@@ -285,6 +293,8 @@ ideviceimagemounter_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 ideviceinfo_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
+ideviceinstaller_DEPENDENCIES =  \
+	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicename_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicenotificationproxy_DEPENDENCIES =  \
@@ -330,6 +340,7 @@ am__depfiles_remade = ./$(DEPDIR)/afcclient-afcclient.Po \
 	./$(DEPDIR)/ideviceenterrecovery-ideviceenterrecovery.Po \
 	./$(DEPDIR)/ideviceimagemounter-ideviceimagemounter.Po \
 	./$(DEPDIR)/ideviceinfo-ideviceinfo.Po \
+	./$(DEPDIR)/ideviceinstaller-ideviceinstaller.Po \
 	./$(DEPDIR)/idevicename-idevicename.Po \
 	./$(DEPDIR)/idevicenotificationproxy-idevicenotificationproxy.Po \
 	./$(DEPDIR)/idevicepair-idevicepair.Po \
@@ -364,10 +375,11 @@ SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicedebugserverproxy_SOURCES) \
 	$(idevicedevmodectl_SOURCES) $(idevicediagnostics_SOURCES) \
 	$(ideviceenterrecovery_SOURCES) $(ideviceimagemounter_SOURCES) \
-	$(ideviceinfo_SOURCES) $(idevicename_SOURCES) \
-	$(idevicenotificationproxy_SOURCES) $(idevicepair_SOURCES) \
-	$(ideviceprovision_SOURCES) $(idevicescreenshot_SOURCES) \
-	$(idevicesetlocation_SOURCES) $(idevicesyslog_SOURCES)
+	$(ideviceinfo_SOURCES) $(ideviceinstaller_SOURCES) \
+	$(idevicename_SOURCES) $(idevicenotificationproxy_SOURCES) \
+	$(idevicepair_SOURCES) $(ideviceprovision_SOURCES) \
+	$(idevicescreenshot_SOURCES) $(idevicesetlocation_SOURCES) \
+	$(idevicesyslog_SOURCES)
 DIST_SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicebackup_SOURCES) $(idevicebackup2_SOURCES) \
 	$(idevicebtlogger_SOURCES) $(idevicecrashreport_SOURCES) \
@@ -375,10 +387,11 @@ DIST_SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicedebugserverproxy_SOURCES) \
 	$(idevicedevmodectl_SOURCES) $(idevicediagnostics_SOURCES) \
 	$(ideviceenterrecovery_SOURCES) $(ideviceimagemounter_SOURCES) \
-	$(ideviceinfo_SOURCES) $(idevicename_SOURCES) \
-	$(idevicenotificationproxy_SOURCES) $(idevicepair_SOURCES) \
-	$(ideviceprovision_SOURCES) $(idevicescreenshot_SOURCES) \
-	$(idevicesetlocation_SOURCES) $(idevicesyslog_SOURCES)
+	$(ideviceinfo_SOURCES) $(ideviceinstaller_SOURCES) \
+	$(idevicename_SOURCES) $(idevicenotificationproxy_SOURCES) \
+	$(idevicepair_SOURCES) $(ideviceprovision_SOURCES) \
+	$(idevicescreenshot_SOURCES) $(idevicesetlocation_SOURCES) \
+	$(idevicesyslog_SOURCES)
 am__can_run_installinfo = \
   case $$AM_UPDATE_INFO_DIR in \
     n|no|NO) false;; \
@@ -558,6 +571,8 @@ libtatsu_CFLAGS = @libtatsu_CFLAGS@
 libtatsu_LIBS = @libtatsu_LIBS@
 libusbmuxd_CFLAGS = @libusbmuxd_CFLAGS@
 libusbmuxd_LIBS = @libusbmuxd_LIBS@
+libzip_CFLAGS = @libzip_CFLAGS@
+libzip_LIBS = @libzip_LIBS@
 limd_glue_CFLAGS = @limd_glue_CFLAGS@
 limd_glue_LIBS = @limd_glue_LIBS@
 localedir = @localedir@
@@ -682,6 +697,10 @@ idevicesetlocation_SOURCES = idevicesetlocation.c
 idevicesetlocation_CFLAGS = $(AM_CFLAGS)
 idevicesetlocation_LDFLAGS = $(AM_LDFLAGS)
 idevicesetlocation_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceinstaller_SOURCES = ideviceinstaller.c
+ideviceinstaller_CFLAGS = $(AM_CFLAGS) $(libzip_CFLAGS)
+ideviceinstaller_LDFLAGS = $(AM_LDFLAGS) $(libzip_LIBS)
+ideviceinstaller_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 afcclient_SOURCES = afcclient.c
 afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(am__append_1)
 afcclient_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS) $(am__append_2)
@@ -820,6 +839,10 @@ ideviceinfo$(EXEEXT): $(ideviceinfo_OBJECTS) $(ideviceinfo_DEPENDENCIES) $(EXTRA
 	$(AM_JOBSERVER)@rm -f ideviceinfo$(EXEEXT)
 	$(AM_JOBSERVER)$(AM_V_CCLD)$(ideviceinfo_LINK) $(ideviceinfo_OBJECTS) $(ideviceinfo_LDADD) $(LIBS)
 
+ideviceinstaller$(EXEEXT): $(ideviceinstaller_OBJECTS) $(ideviceinstaller_DEPENDENCIES) $(EXTRA_ideviceinstaller_DEPENDENCIES) 
+	$(AM_JOBSERVER)@rm -f ideviceinstaller$(EXEEXT)
+	$(AM_JOBSERVER)$(AM_V_CCLD)$(ideviceinstaller_LINK) $(ideviceinstaller_OBJECTS) $(ideviceinstaller_LDADD) $(LIBS)
+
 idevicename$(EXEEXT): $(idevicename_OBJECTS) $(idevicename_DEPENDENCIES) $(EXTRA_idevicename_DEPENDENCIES) 
 	$(AM_JOBSERVER)@rm -f idevicename$(EXEEXT)
 	$(AM_JOBSERVER)$(AM_V_CCLD)$(idevicename_LINK) $(idevicename_OBJECTS) $(idevicename_LDADD) $(LIBS)
@@ -868,6 +891,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/ideviceenterrecovery-ideviceenterrecovery.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/ideviceimagemounter-ideviceimagemounter.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/ideviceinfo-ideviceinfo.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/ideviceinstaller-ideviceinstaller.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicename-idevicename.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicenotificationproxy-idevicenotificationproxy.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicepair-idevicepair.Po@am__quote@ # am--include-marker
@@ -1098,6 +1122,20 @@ ideviceinfo-ideviceinfo.obj: ideviceinfo.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='ideviceinfo.c' object='ideviceinfo-ideviceinfo.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceinfo_CFLAGS) $(CFLAGS) -c -o ideviceinfo-ideviceinfo.obj `if test -f 'ideviceinfo.c'; then $(CYGPATH_W) 'ideviceinfo.c'; else $(CYGPATH_W) '$(srcdir)/ideviceinfo.c'; fi`
+
+ideviceinstaller-ideviceinstaller.o: ideviceinstaller.c
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceinstaller_CFLAGS) $(CFLAGS) -MT ideviceinstaller-ideviceinstaller.o -MD -MP -MF $(DEPDIR)/ideviceinstaller-ideviceinstaller.Tpo -c -o ideviceinstaller-ideviceinstaller.o `test -f 'ideviceinstaller.c' || echo '$(srcdir)/'`ideviceinstaller.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/ideviceinstaller-ideviceinstaller.Tpo $(DEPDIR)/ideviceinstaller-ideviceinstaller.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='ideviceinstaller.c' object='ideviceinstaller-ideviceinstaller.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceinstaller_CFLAGS) $(CFLAGS) -c -o ideviceinstaller-ideviceinstaller.o `test -f 'ideviceinstaller.c' || echo '$(srcdir)/'`ideviceinstaller.c
+
+ideviceinstaller-ideviceinstaller.obj: ideviceinstaller.c
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceinstaller_CFLAGS) $(CFLAGS) -MT ideviceinstaller-ideviceinstaller.obj -MD -MP -MF $(DEPDIR)/ideviceinstaller-ideviceinstaller.Tpo -c -o ideviceinstaller-ideviceinstaller.obj `if test -f 'ideviceinstaller.c'; then $(CYGPATH_W) 'ideviceinstaller.c'; else $(CYGPATH_W) '$(srcdir)/ideviceinstaller.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/ideviceinstaller-ideviceinstaller.Tpo $(DEPDIR)/ideviceinstaller-ideviceinstaller.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='ideviceinstaller.c' object='ideviceinstaller-ideviceinstaller.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceinstaller_CFLAGS) $(CFLAGS) -c -o ideviceinstaller-ideviceinstaller.obj `if test -f 'ideviceinstaller.c'; then $(CYGPATH_W) 'ideviceinstaller.c'; else $(CYGPATH_W) '$(srcdir)/ideviceinstaller.c'; fi`
 
 idevicename-idevicename.o: idevicename.c
 @am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(idevicename_CFLAGS) $(CFLAGS) -MT idevicename-idevicename.o -MD -MP -MF $(DEPDIR)/idevicename-idevicename.Tpo -c -o idevicename-idevicename.o `test -f 'idevicename.c' || echo '$(srcdir)/'`idevicename.c
@@ -1383,6 +1421,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/ideviceenterrecovery-ideviceenterrecovery.Po
 	-rm -f ./$(DEPDIR)/ideviceimagemounter-ideviceimagemounter.Po
 	-rm -f ./$(DEPDIR)/ideviceinfo-ideviceinfo.Po
+	-rm -f ./$(DEPDIR)/ideviceinstaller-ideviceinstaller.Po
 	-rm -f ./$(DEPDIR)/idevicename-idevicename.Po
 	-rm -f ./$(DEPDIR)/idevicenotificationproxy-idevicenotificationproxy.Po
 	-rm -f ./$(DEPDIR)/idevicepair-idevicepair.Po
@@ -1449,6 +1488,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/ideviceenterrecovery-ideviceenterrecovery.Po
 	-rm -f ./$(DEPDIR)/ideviceimagemounter-ideviceimagemounter.Po
 	-rm -f ./$(DEPDIR)/ideviceinfo-ideviceinfo.Po
+	-rm -f ./$(DEPDIR)/ideviceinstaller-ideviceinstaller.Po
 	-rm -f ./$(DEPDIR)/idevicename-idevicename.Po
 	-rm -f ./$(DEPDIR)/idevicenotificationproxy-idevicenotificationproxy.Po
 	-rm -f ./$(DEPDIR)/idevicepair-idevicepair.Po

@@ -248,6 +248,14 @@ def bind() -> None:
     lib.sid_instproxy_upgrade.argtypes = [
         c_handle, ctypes.c_char_p, LOG_CB, ctypes.c_void_p,
     ]
+    lib.sid_instproxy_install_package.restype = c_error
+    lib.sid_instproxy_install_package.argtypes = [
+        c_handle, ctypes.c_char_p, LOG_CB, ctypes.c_void_p,
+    ]
+    lib.sid_instproxy_upgrade_package.restype = c_error
+    lib.sid_instproxy_upgrade_package.argtypes = [
+        c_handle, ctypes.c_char_p, LOG_CB, ctypes.c_void_p,
+    ]
     lib.sid_instproxy_uninstall.restype = c_error
     lib.sid_instproxy_uninstall.argtypes = [
         c_handle, ctypes.c_char_p, LOG_CB, ctypes.c_void_p,

@@ -312,15 +312,21 @@ class NativeInstallationProxyService:
     async def install_from_local(
         self, path: str, handler: Any = None, **_: Any
     ) -> None:
-        await asyncio.to_thread(self._require().install, os.fspath(path), None)
+        await asyncio.to_thread(
+            self._require().install_package, os.fspath(path), None
+        )
         if handler is not None:
             try:
                 handler(100.0)
             except Exception:
                 pass
 
+    install_package = install_from_local
+
     async def upgrade(self, path: str, **_: Any) -> None:
-        await asyncio.to_thread(self._require().upgrade, os.fspath(path), None)
+        await asyncio.to_thread(
+            self._require().upgrade_package, os.fspath(path), None
+        )
 
     async def uninstall(self, bundle_id: str, **_: Any) -> None:
         await asyncio.to_thread(self._require().uninstall, bundle_id, None)
