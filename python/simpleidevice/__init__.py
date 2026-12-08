@@ -40,6 +40,17 @@ _LAZY_SUBMODULES = (
     "lockdown",
     "ca",
     "irecv_devices",
+    "device_names",
+    "apple_device_models",
+    "device_name",
+    "models_list",
+    "model_names",
+    "device_table",
+    "device_models",
+    "device_model",
+    "models",
+    "devices",
+    "apple_devices",
     "service_connection",
     "remote",
     "_api",
@@ -56,7 +67,8 @@ def __getattr__(name: str):
     # Fall back to attributes exported by the lazily loaded submodules.
     for modname in ("device", "errors", "exceptions", "afc", "backup2",
                     "services", "usbmux", "lockdown", "ca", "irecv_devices",
-                    "service_connection"):
+                    "device_models", "device_model", "models", "devices",
+                    "apple_devices", "service_connection"):
         try:
             module = importlib.import_module(f".{modname}", __name__)
         except (ImportError, ModuleNotFoundError):
