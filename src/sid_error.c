@@ -45,6 +45,7 @@ const char *sid_strerror(sid_error_t error)
 	case SID_E_CANCELLED: return "cancelled";
 	case SID_E_PROTOCOL: return "unexpected device response";
 	case SID_E_UNKNOWN: return "unknown error";
+	case SID_E_AUTH_FAILED: return "Apple ID sign-in failed";
 	default: return "unknown error";
 	}
 }
@@ -87,7 +88,11 @@ sid_error_t sid_fail(sid_error_t code, const char *format, ...)
 
 const char *sid_version(void)
 {
-	return SIMPLEIDEVICE_VERSION;
+#ifdef STRIP_DEBUG_CODE
+	return "simpleidevice " SIMPLEIDEVICE_VERSION "@" SIMPLEIDEVICE_GIT_COMMIT " PRODUCTION";
+#else
+	return "simpleidevice " SIMPLEIDEVICE_VERSION "@" SIMPLEIDEVICE_GIT_COMMIT " DEBUG";
+#endif
 }
 
 void sid_free(void *pointer)

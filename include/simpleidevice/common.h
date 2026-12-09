@@ -45,6 +45,10 @@ extern "C" {
 #endif
 
 #define SIMPLEIDEVICE_VERSION "1.4.0"
+
+#ifndef SIMPLEIDEVICE_GIT_COMMIT
+#define SIMPLEIDEVICE_GIT_COMMIT "dd227d6f1213b4df2594105158f8e0548778743f"
+#endif
 #define SIMPLEIDEVICE_VERSION_MAJOR 1
 #define SIMPLEIDEVICE_VERSION_MINOR 4
 #define SIMPLEIDEVICE_VERSION_PATCH 0
@@ -77,7 +81,8 @@ typedef enum {
 	SID_E_CRYPTO,             /**< encryption/decryption failed */
 	SID_E_CANCELLED,          /**< aborted by the caller */
 	SID_E_PROTOCOL,           /**< device answered with an unexpected message */
-	SID_E_UNKNOWN             /**< unclassified upstream failure */
+	SID_E_UNKNOWN,            /**< unclassified upstream failure */
+	SID_E_AUTH_FAILED         /**< Apple ID / GrandSlam sign-in was rejected */
 } sid_error_t;
 
 /** How the device is (or should be) reached. */

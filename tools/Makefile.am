@@ -34,6 +34,7 @@ bin_PROGRAMS = \
 		idevicesetlocation\
 	ideviceinstaller\
 	afcclient \
+	ideviceappleid \
 	zsign
 
 
@@ -150,6 +151,11 @@ if HAVE_READLINE
   afcclient_LDFLAGS += $(readline_LIBS)
 endif
 afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
+
+ideviceappleid_SOURCES = ideviceappleid.c
+ideviceappleid_CFLAGS = $(AM_CFLAGS) $(libplist_CFLAGS) $(libcurl_CFLAGS)
+ideviceappleid_LDFLAGS = $(AM_LDFLAGS) $(libplist_LIBS) $(libcurl_LIBS)
+ideviceappleid_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 
 zsign_SOURCES = $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
 zsign_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/3rd_party/zsign/src -I$(top_srcdir)/3rd_party/zsign/src/common -I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib -I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip $(ssl_lib_CFLAGS)

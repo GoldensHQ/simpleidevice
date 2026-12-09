@@ -699,6 +699,8 @@ HAVE_READLINE_FALSE
 HAVE_READLINE_TRUE
 readline_LIBS
 readline_CFLAGS
+libcurl_LIBS
+libcurl_CFLAGS
 libzip_LIBS
 libzip_CFLAGS
 libtatsu_LIBS
@@ -770,6 +772,7 @@ LIMD_GLUE_VERSION
 LIBPLIST_VERSION
 LIBUSBMUXD_VERSION
 LIBIMOBILEDEVICE_SO_VERSION
+SIMPLEIDEVICE_GIT_COMMIT
 am__xargs_n
 am__rm_f_notfound
 AM_JOBSERVER
@@ -900,6 +903,8 @@ libtatsu_CFLAGS
 libtatsu_LIBS
 libzip_CFLAGS
 libzip_LIBS
+libcurl_CFLAGS
+libcurl_LIBS
 readline_CFLAGS
 readline_LIBS
 CPP
@@ -1622,6 +1627,10 @@ Some influential environment variables:
   libzip_CFLAGS
               C compiler flags for libzip, overriding pkg-config
   libzip_LIBS linker flags for libzip, overriding pkg-config
+  libcurl_CFLAGS
+              C compiler flags for libcurl, overriding pkg-config
+  libcurl_LIBS
+              linker flags for libcurl, overriding pkg-config
   readline_CFLAGS
               C compiler flags for readline, overriding pkg-config
   readline_LIBS
@@ -4232,6 +4241,18 @@ fi
 
 
 AM_DEFAULT_VERBOSITY=1
+
+
+
+# Full commit hash of the source tree this build was made from.
+if test -d "$srcdir/.git"; then
+  SIMPLEIDEVICE_GIT_COMMIT=`cd "$srcdir" && git rev-parse HEAD 2>/dev/null`
+else
+  SIMPLEIDEVICE_GIT_COMMIT="unknown"
+fi
+test -z "$SIMPLEIDEVICE_GIT_COMMIT" && SIMPLEIDEVICE_GIT_COMMIT="unknown"
+
+printf '%s\n' "#define SIMPLEIDEVICE_GIT_COMMIT \"$SIMPLEIDEVICE_GIT_COMMIT\"" >>confdefs.h
 
 
 
@@ -19611,6 +19632,98 @@ else
 printf '%s\n' "yes" >&6; }
 
 fi
+# Apple ID / anisette HTTP (and V3 provisioning over WebSocket).
+
+pkg_failed=no
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libcurl >= 7.86" >&5
+printf %s "checking for libcurl >= 7.86... " >&6; }
+
+if test -n "$libcurl_CFLAGS"; then
+    pkg_cv_libcurl_CFLAGS="$libcurl_CFLAGS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"libcurl >= 7.86\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "libcurl >= 7.86") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_libcurl_CFLAGS=`$PKG_CONFIG --cflags "libcurl >= 7.86" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+if test -n "$libcurl_LIBS"; then
+    pkg_cv_libcurl_LIBS="$libcurl_LIBS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"libcurl >= 7.86\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "libcurl >= 7.86") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_libcurl_LIBS=`$PKG_CONFIG --libs "libcurl >= 7.86" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+
+
+
+if test $pkg_failed = yes; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+
+if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
+        _pkg_short_errors_supported=yes
+else
+        _pkg_short_errors_supported=no
+fi
+        if test $_pkg_short_errors_supported = yes; then
+	        libcurl_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
+        else
+	        libcurl_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
+        fi
+	# Put the nasty error message in config.log where it belongs
+	echo "$libcurl_PKG_ERRORS" >&5
+
+	as_fn_error $? "Package requirements (libcurl >= 7.86) were not met:
+
+$libcurl_PKG_ERRORS
+
+Consider adjusting the PKG_CONFIG_PATH environment variable if you
+installed software in a non-standard prefix.
+
+Alternatively, you may set the environment variables libcurl_CFLAGS
+and libcurl_LIBS to avoid the need to call pkg-config.
+See the pkg-config man page for more details." "$LINENO" 5
+elif test $pkg_failed = untried; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
+as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+is in your PATH or set the PKG_CONFIG environment variable to the full
+path to pkg-config.
+
+Alternatively, you may set the environment variables libcurl_CFLAGS
+and libcurl_LIBS to avoid the need to call pkg-config.
+See the pkg-config man page for more details.
+
+To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+See 'config.log' for more details" "$LINENO" 5; }
+else
+	libcurl_CFLAGS=$pkg_cv_libcurl_CFLAGS
+	libcurl_LIBS=$pkg_cv_libcurl_LIBS
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+fi
 
 # Check whether --with-readline was given.
 if test ${with_readline+y}
@@ -23617,7 +23730,7 @@ AM_DEFAULT_VERBOSITY=0
 
 
 
-ac_config_files="$ac_config_files Makefile 3rd_party/Makefile 3rd_party/ed25519/Makefile 3rd_party/libsrp6a-sha512/Makefile common/Makefile src/Makefile src/libimobiledevice-1.0.pc src/simpleidevice-1.0.pc include/Makefile tools/Makefile cython/Makefile docs/Makefile doxygen.cfg"
+ac_config_files="$ac_config_files Makefile 3rd_party/Makefile 3rd_party/ed25519/Makefile 3rd_party/libsrp6a-sha512/Makefile common/Makefile src/Makefile src/libimobiledevice-1.0.pc src/simpleidevice-1.0.pc include/Makefile tools/Makefile cython/Makefile docs/Makefile tests/Makefile doxygen.cfg"
 
 cat >confcache <<\_ACEOF
 # This file is a shell script that caches the results of configure
@@ -24752,6 +24865,7 @@ do
     "tools/Makefile") CONFIG_FILES="$CONFIG_FILES tools/Makefile" ;;
     "cython/Makefile") CONFIG_FILES="$CONFIG_FILES cython/Makefile" ;;
     "docs/Makefile") CONFIG_FILES="$CONFIG_FILES docs/Makefile" ;;
+    "tests/Makefile") CONFIG_FILES="$CONFIG_FILES tests/Makefile" ;;
     "doxygen.cfg") CONFIG_FILES="$CONFIG_FILES doxygen.cfg" ;;
 
   *) as_fn_error $? "invalid argument: '$ac_config_target'" "$LINENO" 5;;

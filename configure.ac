@@ -5,6 +5,16 @@ AC_PREREQ([2.68])
 AC_INIT([libimobiledevice], [m4_esyscmd(./git-version-gen $RELEASE_VERSION)], [https://github.com/libimobiledevice/libimobiledevice/issues], [], [https://libimobiledevice.org])
 AM_INIT_AUTOMAKE([dist-bzip2 no-dist-gzip check-news])
 m4_ifdef([AM_SILENT_RULES], [AM_SILENT_RULES])
+
+# Full commit hash of the source tree this build was made from.
+if test -d "$srcdir/.git"; then
+  SIMPLEIDEVICE_GIT_COMMIT=`cd "$srcdir" && git rev-parse HEAD 2>/dev/null`
+else
+  SIMPLEIDEVICE_GIT_COMMIT="unknown"
+fi
+test -z "$SIMPLEIDEVICE_GIT_COMMIT" && SIMPLEIDEVICE_GIT_COMMIT="unknown"
+AC_DEFINE_UNQUOTED([SIMPLEIDEVICE_GIT_COMMIT], ["$SIMPLEIDEVICE_GIT_COMMIT"], [Full git commit hash of this build])
+AC_SUBST([SIMPLEIDEVICE_GIT_COMMIT])
 AC_CONFIG_SRCDIR([src/])
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_MACRO_DIR([m4])
@@ -46,6 +56,8 @@ PKG_CHECK_MODULES(libplist, libplist-2.0 >= $LIBPLIST_VERSION)
 PKG_CHECK_MODULES(limd_glue, libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION)
 PKG_CHECK_MODULES(libtatsu, libtatsu-1.0 >= $LIBTATSU_VERSION)
 PKG_CHECK_MODULES(libzip, libzip >= 0.10)
+# Apple ID / anisette HTTP (and V3 provisioning over WebSocket).
+PKG_CHECK_MODULES(libcurl, libcurl >= 7.86)
 AC_ARG_WITH([readline],
             [AS_HELP_STRING([--without-readline],
             [build without support for libreadline (default is yes)])],
@@ -340,6 +352,7 @@ include/Makefile
 tools/Makefile
 cython/Makefile
 docs/Makefile
+tests/Makefile
 doxygen.cfg
 ])
 AC_OUTPUT

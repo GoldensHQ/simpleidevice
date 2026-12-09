@@ -5,12 +5,13 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir)/3rd_party/zsign/src \
 	-I$(top_srcdir)/3rd_party/zsign/src/common \
 	-I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib \
-	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
 	-I$(top_srcdir) \
 	$(ssl_lib_CFLAGS) \
 	$(libplist_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libzip_CFLAGS) \
+	$(libcurl_CFLAGS) \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
 	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
@@ -21,6 +22,7 @@ AM_CFLAGS = \
 	$(libusbmuxd_CFLAGS) \
 	$(libplist_CFLAGS) \
 	$(libzip_CFLAGS) \
+	$(libcurl_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
 AM_LDFLAGS = \
@@ -29,6 +31,7 @@ AM_LDFLAGS = \
 	$(libusbmuxd_LIBS) \
 	$(libplist_LIBS) \
 	$(libzip_LIBS) \
+	$(libcurl_LIBS) \
 	$(limd_glue_LIBS)
 
 lib_LTLIBRARIES = libimobiledevice-1.0.la
@@ -83,7 +86,11 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_screenshot.c \
 	sid_syslog.c \
 	sid_notification_proxy.c \
-	sid_zsign.cpp
+	sid_zsign.cpp \
+	sid_json.cpp sid_json.h \
+	sid_http.cpp sid_http.h \
+	sid_srp.cpp sid_srp.h \
+	sid_apple_id.cpp
 
 if WIN32
 libimobiledevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc

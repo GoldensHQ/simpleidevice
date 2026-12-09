@@ -15,6 +15,10 @@ tools, and adds two layers on top of them:
   over it.
 - An **MCInstall** (`com.apple.mobile.MCInstall`) service for reading and
   writing the device's cloud (supervision) configuration.
+- **Apple ID sign-in for sideloading**: GrandSlam SRP login plus remote
+  Anisette V3, using the server list published by
+  [SideStore/anisette-servers](https://github.com/SideStore/anisette-servers)
+  with automatic failover.
 - A **Python package** (`python/simpleidevice`) that is a thin `ctypes` layer
   over the `sid_*` API, shaped like `pymobiledevice3` so existing code reads
   the same way. 
@@ -36,6 +40,7 @@ Some key features are:
 - **Python:** Provides a `ctypes`-based package shaped like `pymobiledevice3`
 - **Backup/restore:** In-process engine with progress, logging and cancellation
 - **MCInstall:** Cloud (supervision) configuration read/write
+- **Apple ID:** GrandSlam sign-in and remote anisette with server failover
 - **High-level C API:** Single error space with thread-local last error
 
 The implemented interfaces of many device service protocols allow applications
@@ -68,6 +73,7 @@ to:
 - `libusbmuxd` >= 2.0.2
 - `libimobiledevice-glue` >= 1.3.0
 - `libtatsu` >= 1.0.3
+- `libcurl` >= 7.86 (HTTP plus WebSocket support for Anisette V3 provisioning)
 - An SSL backend: OpenSSL (default), GnuTLS, or MbedTLS
 - Python >= 3.9 for the Python package (ctypes only; no Cython needed at
   runtime)
@@ -92,6 +98,7 @@ sudo apt-get install \
 	libimobiledevice-glue-dev \
 	libtatsu-dev \
 	libssl-dev \
+	libcurl4-openssl-dev \
 	usbmuxd
 ```
 
@@ -213,12 +220,62 @@ pkg-config --cflags --libs simpleidevice
 
 The umbrella header is `<simpleidevice/simpleidevice.h>`.
 
+### Apple ID sign-in (sideloading)
+
+Free-account sideloading starts by signing in with an Apple ID.  The library
+fetches the Anisette V3 server list from SideStore at runtime, picks a server,
+provisions a local machine identity if needed, and signs in to GrandSlam with
+SRP-6a.  If a server fails, the next one is tried automatically.  The password
+is never written to disk.
+
+```c
+#include <simpleidevice/simpleidevice.h>
+
+/* Answer a two-factor prompt.  `answer` receives a code, "d" (send to
+ * trusted devices), "p<id>" (send SMS to that trusted number) or "q". */
+static sid_error_t two_factor(const sid_two_factor_request_t *request,
+                              char *answer, size_t answer_len, void *user)
+{
+	(void)user;
+	if (request->kind == SID_2FA_DEVICE)
+		snprintf(answer, answer_len, "%s", "123456"); /* ask the user instead */
+	else
+		snprintf(answer, answer_len, "%s", "p1");     /* pick trusted number 1 */
+	return SID_E_SUCCESS;
+}
+
+sid_anisette_t *anisette = NULL;
+sid_apple_id_t *account = NULL;
+char *token = NULL;
+
+if (sid_anisette_new(&anisette) == SID_E_SUCCESS &&
+    sid_apple_id_new(&account, "me@icloud.com", anisette, two_factor, NULL)
+        == SID_E_SUCCESS &&
+    sid_apple_id_login(account, "app-specific-password") == SID_E_SUCCESS &&
+    sid_apple_id_get_app_token(account, "com.apple.gs.xcode.auth", &token)
+        == SID_E_SUCCESS) {
+	/* Feed `token` to the certificate/provisioning step of the sideloader. */
+}
+
+sid_apple_id_free_string(token);
+sid_apple_id_free(account);
+sid_anisette_free(anisette);
+```
+
+Use `sid_anisette_fetch_servers()` to display the servers available from
+https://github.com/SideStore/anisette-servers, or
+`sid_anisette_set_urls()` to pin your own server(s).  Set
+`SID_ANISETTE_SERVERS_URL` to use a different server-list repository.  The
+provisioning identity is cached at `~/.simpleidevice/anisette_state.json`
+(override with `sid_anisette_set_state_path()`).
+
 ### Utilities
 
 The library bundles the following command-line utilities in the tools directory:
 
 | Utility                    | Description                                                        |
 | -------------------------- | ------------------------------------------------------------------ |
+| `ideviceappleid`           | List anisette servers / Apple ID sign-in for sideloading           |
 | `idevice_id`               | List attached devices or print device name of given device         |
 | `idevicebackup`            | Create or restore backup for devices (legacy)                      |
 | `idevicebackup2`           | Create or restore backups for devices running iOS 4 or later       |
@@ -265,6 +322,7 @@ man ideviceinfo
 | `simpleidevice/notification_proxy.h` | Notification proxy                      |
 | `simpleidevice/backup2.h`        | Backup / restore engine                     |
 | `simpleidevice/mobileconfig.h`   | MCInstall cloud (supervision) configuration |
+| `simpleidevice/apple_id.h`       | Apple ID sign-in, anisette servers, app tokens |
 
 ## Contributing
 

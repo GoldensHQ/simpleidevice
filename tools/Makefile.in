@@ -100,7 +100,7 @@ bin_PROGRAMS = idevicebtlogger$(EXEEXT) idevice_id$(EXEEXT) \
 	idevicedebug$(EXEEXT) idevicedevmodectl$(EXEEXT) \
 	idevicenotificationproxy$(EXEEXT) idevicecrashreport$(EXEEXT) \
 	idevicesetlocation$(EXEEXT) ideviceinstaller$(EXEEXT) \
-	afcclient$(EXEEXT) zsign$(EXEEXT)
+	afcclient$(EXEEXT) ideviceappleid$(EXEEXT) zsign$(EXEEXT)
 @HAVE_READLINE_TRUE@am__append_1 = $(readline_CFLAGS)
 @HAVE_READLINE_TRUE@am__append_2 = $(readline_LIBS)
 subdir = tools
@@ -136,6 +136,12 @@ idevice_id_OBJECTS = $(am_idevice_id_OBJECTS)
 idevice_id_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
 	$(LIBTOOLFLAGS) --mode=link $(CCLD) $(idevice_id_CFLAGS) \
 	$(CFLAGS) $(idevice_id_LDFLAGS) $(LDFLAGS) -o $@
+am_ideviceappleid_OBJECTS = ideviceappleid-ideviceappleid.$(OBJEXT)
+ideviceappleid_OBJECTS = $(am_ideviceappleid_OBJECTS)
+ideviceappleid_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
+	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
+	$(ideviceappleid_CFLAGS) $(CFLAGS) $(ideviceappleid_LDFLAGS) \
+	$(LDFLAGS) -o $@
 am_idevicebackup_OBJECTS = idevicebackup-idevicebackup.$(OBJEXT)
 idevicebackup_OBJECTS = $(am_idevicebackup_OBJECTS)
 idevicebackup_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
@@ -272,6 +278,8 @@ am__DEPENDENCIES_1 =
 afcclient_DEPENDENCIES = $(top_builddir)/src/libimobiledevice-1.0.la \
 	$(am__DEPENDENCIES_1)
 idevice_id_DEPENDENCIES = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceappleid_DEPENDENCIES =  \
+	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicebackup_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicebackup2_DEPENDENCIES =  \
@@ -335,6 +343,7 @@ depcomp = $(SHELL) $(top_srcdir)/depcomp
 am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/afcclient-afcclient.Po \
 	./$(DEPDIR)/idevice_id-idevice_id.Po \
+	./$(DEPDIR)/ideviceappleid-ideviceappleid.Po \
 	./$(DEPDIR)/idevicebackup-idevicebackup.Po \
 	./$(DEPDIR)/idevicebackup2-idevicebackup2.Po \
 	./$(DEPDIR)/idevicebtlogger-idevicebtlogger.Po \
@@ -395,10 +404,10 @@ am__v_CXXLD_ = $(am__v_CXXLD_@AM_DEFAULT_V@)
 am__v_CXXLD_0 = @echo "  CXXLD   " $@;
 am__v_CXXLD_1 = 
 SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
-	$(idevicebackup_SOURCES) $(idevicebackup2_SOURCES) \
-	$(idevicebtlogger_SOURCES) $(idevicecrashreport_SOURCES) \
-	$(idevicedate_SOURCES) $(idevicedebug_SOURCES) \
-	$(idevicedebugserverproxy_SOURCES) \
+	$(ideviceappleid_SOURCES) $(idevicebackup_SOURCES) \
+	$(idevicebackup2_SOURCES) $(idevicebtlogger_SOURCES) \
+	$(idevicecrashreport_SOURCES) $(idevicedate_SOURCES) \
+	$(idevicedebug_SOURCES) $(idevicedebugserverproxy_SOURCES) \
 	$(idevicedevmodectl_SOURCES) $(idevicediagnostics_SOURCES) \
 	$(ideviceenterrecovery_SOURCES) $(ideviceimagemounter_SOURCES) \
 	$(ideviceinfo_SOURCES) $(ideviceinstaller_SOURCES) \
@@ -407,10 +416,10 @@ SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicescreenshot_SOURCES) $(idevicesetlocation_SOURCES) \
 	$(idevicesyslog_SOURCES) $(zsign_SOURCES)
 DIST_SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
-	$(idevicebackup_SOURCES) $(idevicebackup2_SOURCES) \
-	$(idevicebtlogger_SOURCES) $(idevicecrashreport_SOURCES) \
-	$(idevicedate_SOURCES) $(idevicedebug_SOURCES) \
-	$(idevicedebugserverproxy_SOURCES) \
+	$(ideviceappleid_SOURCES) $(idevicebackup_SOURCES) \
+	$(idevicebackup2_SOURCES) $(idevicebtlogger_SOURCES) \
+	$(idevicecrashreport_SOURCES) $(idevicedate_SOURCES) \
+	$(idevicedebug_SOURCES) $(idevicedebugserverproxy_SOURCES) \
 	$(idevicedevmodectl_SOURCES) $(idevicediagnostics_SOURCES) \
 	$(ideviceenterrecovery_SOURCES) $(ideviceimagemounter_SOURCES) \
 	$(ideviceinfo_SOURCES) $(ideviceinstaller_SOURCES) \
@@ -544,6 +553,7 @@ RANLIB = @RANLIB@
 SED = @SED@
 SET_MAKE = @SET_MAKE@
 SHELL = @SHELL@
+SIMPLEIDEVICE_GIT_COMMIT = @SIMPLEIDEVICE_GIT_COMMIT@
 STRIP = @STRIP@
 VERSION = @VERSION@
 abs_builddir = @abs_builddir@
@@ -584,6 +594,8 @@ htmldir = @htmldir@
 includedir = @includedir@
 infodir = @infodir@
 install_sh = @install_sh@
+libcurl_CFLAGS = @libcurl_CFLAGS@
+libcurl_LIBS = @libcurl_LIBS@
 libdir = @libdir@
 libexecdir = @libexecdir@
 libgcrypt_LIBS = @libgcrypt_LIBS@
@@ -731,6 +743,10 @@ afcclient_SOURCES = afcclient.c
 afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(am__append_1)
 afcclient_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS) $(am__append_2)
 afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
+ideviceappleid_SOURCES = ideviceappleid.c
+ideviceappleid_CFLAGS = $(AM_CFLAGS) $(libplist_CFLAGS) $(libcurl_CFLAGS)
+ideviceappleid_LDFLAGS = $(AM_LDFLAGS) $(libplist_LIBS) $(libcurl_LIBS)
+ideviceappleid_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 zsign_SOURCES = $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
 zsign_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/3rd_party/zsign/src -I$(top_srcdir)/3rd_party/zsign/src/common -I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib -I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip $(ssl_lib_CFLAGS)
 zsign_CXXFLAGS = -std=c++11 -O2 -Wno-unused-result -DZSIGN_VERSION=1.1.3
@@ -820,6 +836,10 @@ afcclient$(EXEEXT): $(afcclient_OBJECTS) $(afcclient_DEPENDENCIES) $(EXTRA_afccl
 idevice_id$(EXEEXT): $(idevice_id_OBJECTS) $(idevice_id_DEPENDENCIES) $(EXTRA_idevice_id_DEPENDENCIES) 
 	$(AM_JOBSERVER)@rm -f idevice_id$(EXEEXT)
 	$(AM_JOBSERVER)$(AM_V_CCLD)$(idevice_id_LINK) $(idevice_id_OBJECTS) $(idevice_id_LDADD) $(LIBS)
+
+ideviceappleid$(EXEEXT): $(ideviceappleid_OBJECTS) $(ideviceappleid_DEPENDENCIES) $(EXTRA_ideviceappleid_DEPENDENCIES) 
+	$(AM_JOBSERVER)@rm -f ideviceappleid$(EXEEXT)
+	$(AM_JOBSERVER)$(AM_V_CCLD)$(ideviceappleid_LINK) $(ideviceappleid_OBJECTS) $(ideviceappleid_LDADD) $(LIBS)
 
 idevicebackup$(EXEEXT): $(idevicebackup_OBJECTS) $(idevicebackup_DEPENDENCIES) $(EXTRA_idevicebackup_DEPENDENCIES) 
 	$(AM_JOBSERVER)@rm -f idevicebackup$(EXEEXT)
@@ -913,6 +933,7 @@ distclean-compile:
 
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/afcclient-afcclient.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevice_id-idevice_id.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/ideviceappleid-ideviceappleid.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicebackup-idevicebackup.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicebackup2-idevicebackup2.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicebtlogger-idevicebtlogger.Po@am__quote@ # am--include-marker
@@ -989,6 +1010,20 @@ idevice_id-idevice_id.obj: idevice_id.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='idevice_id.c' object='idevice_id-idevice_id.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(idevice_id_CFLAGS) $(CFLAGS) -c -o idevice_id-idevice_id.obj `if test -f 'idevice_id.c'; then $(CYGPATH_W) 'idevice_id.c'; else $(CYGPATH_W) '$(srcdir)/idevice_id.c'; fi`
+
+ideviceappleid-ideviceappleid.o: ideviceappleid.c
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceappleid_CFLAGS) $(CFLAGS) -MT ideviceappleid-ideviceappleid.o -MD -MP -MF $(DEPDIR)/ideviceappleid-ideviceappleid.Tpo -c -o ideviceappleid-ideviceappleid.o `test -f 'ideviceappleid.c' || echo '$(srcdir)/'`ideviceappleid.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/ideviceappleid-ideviceappleid.Tpo $(DEPDIR)/ideviceappleid-ideviceappleid.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='ideviceappleid.c' object='ideviceappleid-ideviceappleid.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceappleid_CFLAGS) $(CFLAGS) -c -o ideviceappleid-ideviceappleid.o `test -f 'ideviceappleid.c' || echo '$(srcdir)/'`ideviceappleid.c
+
+ideviceappleid-ideviceappleid.obj: ideviceappleid.c
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceappleid_CFLAGS) $(CFLAGS) -MT ideviceappleid-ideviceappleid.obj -MD -MP -MF $(DEPDIR)/ideviceappleid-ideviceappleid.Tpo -c -o ideviceappleid-ideviceappleid.obj `if test -f 'ideviceappleid.c'; then $(CYGPATH_W) 'ideviceappleid.c'; else $(CYGPATH_W) '$(srcdir)/ideviceappleid.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/ideviceappleid-ideviceappleid.Tpo $(DEPDIR)/ideviceappleid-ideviceappleid.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='ideviceappleid.c' object='ideviceappleid-ideviceappleid.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(ideviceappleid_CFLAGS) $(CFLAGS) -c -o ideviceappleid-ideviceappleid.obj `if test -f 'ideviceappleid.c'; then $(CYGPATH_W) 'ideviceappleid.c'; else $(CYGPATH_W) '$(srcdir)/ideviceappleid.c'; fi`
 
 idevicebackup-idevicebackup.o: idevicebackup.c
 @am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(idevicebackup_CFLAGS) $(CFLAGS) -MT idevicebackup-idevicebackup.o -MD -MP -MF $(DEPDIR)/idevicebackup-idevicebackup.Tpo -c -o idevicebackup-idevicebackup.o `test -f 'idevicebackup.c' || echo '$(srcdir)/'`idevicebackup.c
@@ -1479,6 +1514,7 @@ clean-am: clean-binPROGRAMS clean-generic clean-libtool mostlyclean-am
 distclean: distclean-am
 	-rm -f ./$(DEPDIR)/afcclient-afcclient.Po
 	-rm -f ./$(DEPDIR)/idevice_id-idevice_id.Po
+	-rm -f ./$(DEPDIR)/ideviceappleid-ideviceappleid.Po
 	-rm -f ./$(DEPDIR)/idevicebackup-idevicebackup.Po
 	-rm -f ./$(DEPDIR)/idevicebackup2-idevicebackup2.Po
 	-rm -f ./$(DEPDIR)/idevicebtlogger-idevicebtlogger.Po
@@ -1547,6 +1583,7 @@ installcheck-am:
 maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/afcclient-afcclient.Po
 	-rm -f ./$(DEPDIR)/idevice_id-idevice_id.Po
+	-rm -f ./$(DEPDIR)/ideviceappleid-ideviceappleid.Po
 	-rm -f ./$(DEPDIR)/idevicebackup-idevicebackup.Po
 	-rm -f ./$(DEPDIR)/idevicebackup2-idevicebackup2.Po
 	-rm -f ./$(DEPDIR)/idevicebtlogger-idevicebtlogger.Po
