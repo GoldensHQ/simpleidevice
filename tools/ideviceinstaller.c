@@ -49,6 +49,7 @@
 #include <libimobiledevice/installation_proxy.h>
 #include <libimobiledevice/notification_proxy.h>
 #include <libimobiledevice/afc.h>
+#include <simpleidevice/zsign.h>
 
 #include <plist/plist.h>
 
@@ -96,6 +97,12 @@ char *udid = NULL;
 char *cmdarg = NULL;
 char *extsinf = NULL;
 char *extmeta = NULL;
+char *signed_tmp_path = NULL;
+char *sign_cert = NULL;
+char *sign_pkey = NULL;
+char *sign_prov = NULL;
+char *sign_password = NULL;
+int sign_adhoc = 0;
 
 enum cmd_mode {
 	CMD_NONE = 0,
@@ -462,7 +469,12 @@ enum numerical_opts {
 	ARCHIVE_COPY_PATH,
 	ARCHIVE_COPY_REMOVE,
 	OUTPUT_XML,
-	OUTPUT_JSON
+	OUTPUT_JSON,
+	SIGN_CERT,
+	SIGN_PKEY,
+	SIGN_PROV,
+	SIGN_PASSWORD,
+	SIGN_ADHOC
 };
 
 static void parse_opts(int argc, char **argv)
@@ -488,6 +500,11 @@ static void parse_opts(int argc, char **argv)
 		{ "docs-only", no_argument, NULL, ARCHIVE_DOCS_ONLY },
 		{ "copy", required_argument, NULL, ARCHIVE_COPY_PATH },
 		{ "remove", no_argument, NULL, ARCHIVE_COPY_REMOVE },
+		{ "sign-cert", required_argument, NULL, SIGN_CERT },
+		{ "sign-pkey", required_argument, NULL, SIGN_PKEY },
+		{ "sign-prov", required_argument, NULL, SIGN_PROV },
+		{ "sign-password", required_argument, NULL, SIGN_PASSWORD },
+		{ "sign-adhoc", no_argument, NULL, SIGN_ADHOC },
 		{ NULL, 0, NULL, 0 }
 	};
 	int c;
@@ -592,6 +609,21 @@ static void parse_opts(int argc, char **argv)
 			break;
 		case ARCHIVE_COPY_REMOVE:
 			remove_after_copy = 1;
+			break;
+		case SIGN_CERT:
+			sign_cert = strdup(optarg);
+			break;
+		case SIGN_PKEY:
+			sign_pkey = strdup(optarg);
+			break;
+		case SIGN_PROV:
+			sign_prov = strdup(optarg);
+			break;
+		case SIGN_PASSWORD:
+			sign_password = strdup(optarg);
+			break;
+		case SIGN_ADHOC:
+			sign_adhoc = 1;
 			break;
 		default:
 			print_usage(argc, argv, 1);
@@ -984,6 +1016,25 @@ run_again:
 		wait_for_command_complete = 1;
 		notification_expected = 0;
 	} else if (cmd == CMD_INSTALL || cmd == CMD_UPGRADE) {
+		if (sign_cert || sign_pkey || sign_prov || sign_adhoc) {
+			sid_zsign_options_t zopts;
+			memset(&zopts, 0, sizeof(zopts));
+			zopts.cert_file = sign_cert;
+			zopts.pkey_file = sign_pkey;
+			zopts.prov_file = sign_prov;
+			zopts.password = sign_password;
+			zopts.adhoc = sign_adhoc;
+			zopts.sha256_only = 1;
+			signed_tmp_path = (char*)malloc(256);
+			snprintf(signed_tmp_path, 256, "/tmp/ideviceinstaller-signed-%d.ipa", (int)getpid());
+			if (sid_zsign_sign(cmdarg, signed_tmp_path, &zopts) != SID_E_SUCCESS) {
+				fprintf(stderr, "ERROR: signing failed.\n");
+				free(signed_tmp_path);
+				signed_tmp_path = NULL;
+				goto leave_cleanup;
+			}
+			cmdarg = signed_tmp_path;
+		}
 		plist_t sinf = NULL;
 		plist_t meta = NULL;
 		char *pkgname = NULL;
@@ -1647,6 +1698,11 @@ leave_cleanup:
 	free(copy_path);
 	free(extsinf);
 	free(extmeta);
+	if (signed_tmp_path) {
+		unlink(signed_tmp_path);
+		free(signed_tmp_path);
+		signed_tmp_path = NULL;
+	}
 	free(bundleidentifier);
 	plist_free(bundle_ids);
 	plist_free(return_attrs);

@@ -21,5 +21,6 @@
 #include <simpleidevice/syslog.h>
 #include <simpleidevice/notification_proxy.h>
 #include <simpleidevice/backup2.h>
+#include <simpleidevice/zsign.h>
 
 #endif /* SIMPLEIDEVICE_H */

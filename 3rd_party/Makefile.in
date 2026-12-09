@@ -13,6 +13,7 @@
 # PARTICULAR PURPOSE.
 
 @SET_MAKE@
+
 VPATH = @srcdir@
 am__is_gnu_make = { \
   if test -z '$(MAKELEVEL)'; then \
@@ -107,6 +108,40 @@ mkinstalldirs = $(install_sh) -d
 CONFIG_HEADER = $(top_builddir)/config.h
 CONFIG_CLEAN_FILES =
 CONFIG_CLEAN_VPATH_FILES =
+LTLIBRARIES = $(noinst_LTLIBRARIES)
+am__dirstamp = $(am__leading_dot)dirstamp
+am_libzsign_la_OBJECTS = zsign/src/archo.lo zsign/src/bundle.lo \
+	zsign/src/certcheck.lo zsign/src/macho.lo \
+	zsign/src/metadata.lo zsign/src/openssl.lo \
+	zsign/src/signing.lo zsign/src/common/archive.lo \
+	zsign/src/common/fs.lo zsign/src/common/json.lo \
+	zsign/src/common/log.lo zsign/src/common/sha.lo \
+	zsign/src/common/timer.lo zsign/src/common/util.lo \
+	zsign/src/third-party/minizip/ioapi.lo \
+	zsign/src/third-party/minizip/zip.lo \
+	zsign/src/third-party/minizip/unzip.lo \
+	zsign/src/third-party/zlib/adler32.lo \
+	zsign/src/third-party/zlib/compress.lo \
+	zsign/src/third-party/zlib/crc32.lo \
+	zsign/src/third-party/zlib/deflate.lo \
+	zsign/src/third-party/zlib/gzclose.lo \
+	zsign/src/third-party/zlib/gzlib.lo \
+	zsign/src/third-party/zlib/gzread.lo \
+	zsign/src/third-party/zlib/gzwrite.lo \
+	zsign/src/third-party/zlib/infback.lo \
+	zsign/src/third-party/zlib/inffast.lo \
+	zsign/src/third-party/zlib/inflate.lo \
+	zsign/src/third-party/zlib/inftrees.lo \
+	zsign/src/third-party/zlib/trees.lo \
+	zsign/src/third-party/zlib/uncompr.lo \
+	zsign/src/third-party/zlib/zutil.lo
+libzsign_la_OBJECTS = $(am_libzsign_la_OBJECTS)
+AM_V_lt = $(am__v_lt_@AM_V@)
+am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
+am__v_lt_0 = --silent
+am__v_lt_1 = 
+am__DEPENDENCIES_1 =
+libzsign_la_DEPENDENCIES = $(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
 am__v_P_0 = false
@@ -119,8 +154,80 @@ AM_V_at = $(am__v_at_@AM_V@)
 am__v_at_ = $(am__v_at_@AM_DEFAULT_V@)
 am__v_at_0 = @
 am__v_at_1 = 
-SOURCES =
-DIST_SOURCES =
+DEFAULT_INCLUDES = -I.@am__isrc@ -I$(top_builddir)
+depcomp = $(SHELL) $(top_srcdir)/depcomp
+am__maybe_remake_depfiles = depfiles
+am__depfiles_remade = zsign/src/$(DEPDIR)/archo.Plo \
+	zsign/src/$(DEPDIR)/bundle.Plo \
+	zsign/src/$(DEPDIR)/certcheck.Plo \
+	zsign/src/$(DEPDIR)/macho.Plo zsign/src/$(DEPDIR)/metadata.Plo \
+	zsign/src/$(DEPDIR)/openssl.Plo \
+	zsign/src/$(DEPDIR)/signing.Plo \
+	zsign/src/common/$(DEPDIR)/archive.Plo \
+	zsign/src/common/$(DEPDIR)/fs.Plo \
+	zsign/src/common/$(DEPDIR)/json.Plo \
+	zsign/src/common/$(DEPDIR)/log.Plo \
+	zsign/src/common/$(DEPDIR)/sha.Plo \
+	zsign/src/common/$(DEPDIR)/timer.Plo \
+	zsign/src/common/$(DEPDIR)/util.Plo \
+	zsign/src/third-party/minizip/$(DEPDIR)/ioapi.Plo \
+	zsign/src/third-party/minizip/$(DEPDIR)/unzip.Plo \
+	zsign/src/third-party/minizip/$(DEPDIR)/zip.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/adler32.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/compress.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/crc32.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/deflate.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/gzclose.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/gzlib.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/gzread.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/gzwrite.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/infback.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/inffast.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/inflate.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/inftrees.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/trees.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/uncompr.Plo \
+	zsign/src/third-party/zlib/$(DEPDIR)/zutil.Plo
+am__mv = mv -f
+AM_JOBSERVER_no =
+COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
+	$(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS)
+LTCOMPILE = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) \
+	$(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+	$(AM_CFLAGS) $(CFLAGS)
+AM_V_CC = $(am__v_CC_@AM_V@)
+am__v_CC_ = $(am__v_CC_@AM_DEFAULT_V@)
+am__v_CC_0 = @echo "  CC      " $@;
+am__v_CC_1 = 
+CCLD = $(CC)
+LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=link $(CCLD) $(AM_CFLAGS) $(CFLAGS) \
+	$(AM_LDFLAGS) $(LDFLAGS) -o $@
+AM_V_CCLD = $(am__v_CCLD_@AM_V@)
+am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
+am__v_CCLD_0 = @echo "  CCLD    " $@;
+am__v_CCLD_1 = 
+CXXCOMPILE = $(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) \
+	$(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS)
+LTCXXCOMPILE = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=compile $(CXX) $(DEFS) \
+	$(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+	$(AM_CXXFLAGS) $(CXXFLAGS)
+AM_V_CXX = $(am__v_CXX_@AM_V@)
+am__v_CXX_ = $(am__v_CXX_@AM_DEFAULT_V@)
+am__v_CXX_0 = @echo "  CXX     " $@;
+am__v_CXX_1 = 
+CXXLD = $(CXX)
+CXXLINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(AM_CXXFLAGS) \
+	$(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
+AM_V_CXXLD = $(am__v_CXXLD_@AM_V@)
+am__v_CXXLD_ = $(am__v_CXXLD_@AM_DEFAULT_V@)
+am__v_CXXLD_0 = @echo "  CXXLD   " $@;
+am__v_CXXLD_1 = 
+SOURCES = $(libzsign_la_SOURCES)
+DIST_SOURCES = $(libzsign_la_SOURCES)
 RECURSIVE_TARGETS = all-recursive check-recursive cscopelist-recursive \
 	ctags-recursive dvi-recursive html-recursive info-recursive \
 	install-data-recursive install-dvi-recursive \
@@ -160,7 +267,8 @@ am__define_uniq_tagged_files = \
     if test -f "$$i"; then echo $$i; else echo $(srcdir)/$$i; fi; \
   done | $(am__uniquify_input)`
 DIST_SUBDIRS = ed25519 libsrp6a-sha512
-am__DIST_COMMON = $(srcdir)/Makefile.in README.md
+am__DIST_COMMON = $(srcdir)/Makefile.in $(top_srcdir)/depcomp \
+	README.md
 DISTFILES = $(DIST_COMMON) $(DIST_SOURCES) $(TEXINFOS) $(EXTRA_DIST)
 am__relativize = \
   dir0=`pwd`; \
@@ -375,12 +483,58 @@ target_alias = @target_alias@
 top_build_prefix = @top_build_prefix@
 top_builddir = @top_builddir@
 top_srcdir = @top_srcdir@
-AUTOMAKE_OPTIONS = foreign
+AUTOMAKE_OPTIONS = foreign subdir-objects
 ACLOCAL_AMFLAGS = -I m4
 SUBDIRS = $(am__append_1)
+AM_CPPFLAGS = \
+	-I$(top_srcdir)/3rd_party/zsign/src \
+	-I$(top_srcdir)/3rd_party/zsign/src/common \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
+	$(ssl_lib_CFLAGS)
+
+AM_CFLAGS = $(GLOBAL_CFLAGS)
+AM_CXXFLAGS = -std=c++11 -O2 -Wno-unused-result -DZSIGN_VERSION=1.1.3
+noinst_LTLIBRARIES = libzsign.la
+libzsign_la_SOURCES = \
+	zsign/src/archo.cpp \
+	zsign/src/bundle.cpp \
+	zsign/src/certcheck.cpp \
+	zsign/src/macho.cpp \
+	zsign/src/metadata.cpp \
+	zsign/src/openssl.cpp \
+	zsign/src/signing.cpp \
+	zsign/src/common/archive.cpp \
+	zsign/src/common/fs.cpp \
+	zsign/src/common/json.cpp \
+	zsign/src/common/log.cpp \
+	zsign/src/common/sha.cpp \
+	zsign/src/common/timer.cpp \
+	zsign/src/common/util.cpp \
+	zsign/src/third-party/minizip/ioapi.c \
+	zsign/src/third-party/minizip/zip.c \
+	zsign/src/third-party/minizip/unzip.c \
+	zsign/src/third-party/zlib/adler32.c \
+	zsign/src/third-party/zlib/compress.c \
+	zsign/src/third-party/zlib/crc32.c \
+	zsign/src/third-party/zlib/deflate.c \
+	zsign/src/third-party/zlib/gzclose.c \
+	zsign/src/third-party/zlib/gzlib.c \
+	zsign/src/third-party/zlib/gzread.c \
+	zsign/src/third-party/zlib/gzwrite.c \
+	zsign/src/third-party/zlib/infback.c \
+	zsign/src/third-party/zlib/inffast.c \
+	zsign/src/third-party/zlib/inflate.c \
+	zsign/src/third-party/zlib/inftrees.c \
+	zsign/src/third-party/zlib/trees.c \
+	zsign/src/third-party/zlib/uncompr.c \
+	zsign/src/third-party/zlib/zutil.c
+
+libzsign_la_LIBADD = $(ssl_lib_LIBS)
 all: all-recursive
 
 .SUFFIXES:
+.SUFFIXES: .c .cpp .lo .o .obj
 $(srcdir)/Makefile.in:  $(srcdir)/Makefile.am  $(am__configure_deps)
 	@for dep in $?; do \
 	  case '$(am__configure_deps)' in \
@@ -411,11 +565,234 @@ $(ACLOCAL_M4):  $(am__aclocal_m4_deps)
 	cd $(top_builddir) && $(MAKE) $(AM_MAKEFLAGS) am--refresh
 $(am__aclocal_m4_deps):
 
+clean-noinstLTLIBRARIES:
+	-$(am__rm_f) $(noinst_LTLIBRARIES)
+	@list='$(noinst_LTLIBRARIES)'; \
+	locs=`for p in $$list; do echo $$p; done | \
+	      sed 's|^[^/]*$$|.|; s|/[^/]*$$||; s|$$|/so_locations|' | \
+	      sort -u`; \
+	echo rm -f $${locs}; \
+	$(am__rm_f) $${locs}
+zsign/src/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src
+	@: >>zsign/src/$(am__dirstamp)
+zsign/src/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/$(DEPDIR)
+	@: >>zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/archo.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/bundle.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/certcheck.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/macho.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/metadata.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/openssl.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/signing.lo: zsign/src/$(am__dirstamp) \
+	zsign/src/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/common
+	@: >>zsign/src/common/$(am__dirstamp)
+zsign/src/common/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/common/$(DEPDIR)
+	@: >>zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/archive.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/fs.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/json.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/log.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/sha.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/timer.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/common/util.lo: zsign/src/common/$(am__dirstamp) \
+	zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/minizip/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/third-party/minizip
+	@: >>zsign/src/third-party/minizip/$(am__dirstamp)
+zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/third-party/minizip/$(DEPDIR)
+	@: >>zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/minizip/ioapi.lo:  \
+	zsign/src/third-party/minizip/$(am__dirstamp) \
+	zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/minizip/zip.lo:  \
+	zsign/src/third-party/minizip/$(am__dirstamp) \
+	zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/minizip/unzip.lo:  \
+	zsign/src/third-party/minizip/$(am__dirstamp) \
+	zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/third-party/zlib
+	@: >>zsign/src/third-party/zlib/$(am__dirstamp)
+zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) zsign/src/third-party/zlib/$(DEPDIR)
+	@: >>zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/adler32.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/compress.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/crc32.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/deflate.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/gzclose.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/gzlib.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/gzread.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/gzwrite.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/infback.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/inffast.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/inflate.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/inftrees.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/trees.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/uncompr.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+zsign/src/third-party/zlib/zutil.lo:  \
+	zsign/src/third-party/zlib/$(am__dirstamp) \
+	zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+
+libzsign.la: $(libzsign_la_OBJECTS) $(libzsign_la_DEPENDENCIES) $(EXTRA_libzsign_la_DEPENDENCIES) 
+	$(AM_JOBSERVER)$(AM_V_CXXLD)$(CXXLINK)  $(libzsign_la_OBJECTS) $(libzsign_la_LIBADD) $(LIBS)
+
+mostlyclean-compile:
+	-rm -f *.$(OBJEXT)
+	-rm -f zsign/src/*.$(OBJEXT)
+	-rm -f zsign/src/*.lo
+	-rm -f zsign/src/common/*.$(OBJEXT)
+	-rm -f zsign/src/common/*.lo
+	-rm -f zsign/src/third-party/minizip/*.$(OBJEXT)
+	-rm -f zsign/src/third-party/minizip/*.lo
+	-rm -f zsign/src/third-party/zlib/*.$(OBJEXT)
+	-rm -f zsign/src/third-party/zlib/*.lo
+
+distclean-compile:
+	-rm -f *.tab.c
+
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/archo.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/bundle.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/certcheck.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/macho.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/metadata.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/openssl.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/$(DEPDIR)/signing.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/archive.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/fs.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/json.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/log.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/sha.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/timer.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/common/$(DEPDIR)/util.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/minizip/$(DEPDIR)/ioapi.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/minizip/$(DEPDIR)/unzip.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/minizip/$(DEPDIR)/zip.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/adler32.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/compress.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/crc32.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/deflate.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/gzclose.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/gzlib.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/gzread.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/gzwrite.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/infback.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/inffast.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/inflate.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/inftrees.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/trees.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/uncompr.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@zsign/src/third-party/zlib/$(DEPDIR)/zutil.Plo@am__quote@ # am--include-marker
+
+$(am__depfiles_remade):
+	@$(MKDIR_P) $(@D)
+	@: >>$@
+
+am--depfiles: $(am__depfiles_remade)
+
+.c.o:
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.o$$||'`;\
+@am__fastdepCC_TRUE@	$(COMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ $< &&\
+@am__fastdepCC_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(COMPILE) -c -o $@ $<
+
+.c.obj:
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.obj$$||'`;\
+@am__fastdepCC_TRUE@	$(COMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ `$(CYGPATH_W) '$<'` &&\
+@am__fastdepCC_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(COMPILE) -c -o $@ `$(CYGPATH_W) '$<'`
+
+.c.lo:
+@am__fastdepCC_TRUE@	$(AM_JOBSERVER)$(AM_V_CC)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.lo$$||'`;\
+@am__fastdepCC_TRUE@	$(LTCOMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ $< &&\
+@am__fastdepCC_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Plo
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(LTCOMPILE) -c -o $@ $<
+
+.cpp.o:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.o$$||'`;\
+@am__fastdepCXX_TRUE@	$(CXXCOMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ $< &&\
+@am__fastdepCXX_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ $<
+
+.cpp.obj:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.obj$$||'`;\
+@am__fastdepCXX_TRUE@	$(CXXCOMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ `$(CYGPATH_W) '$<'` &&\
+@am__fastdepCXX_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ `$(CYGPATH_W) '$<'`
+
+.cpp.lo:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)depbase=`echo $@ | sed 's|[^/]*$$|$(DEPDIR)/&|;s|\.lo$$||'`;\
+@am__fastdepCXX_TRUE@	$(LTCXXCOMPILE) -MT $@ -MD -MP -MF $$depbase.Tpo -c -o $@ $< &&\
+@am__fastdepCXX_TRUE@	$(am__mv) $$depbase.Tpo $$depbase.Plo
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(LTCXXCOMPILE) -c -o $@ $<
+
 mostlyclean-libtool:
 	-rm -f *.lo
 
 clean-libtool:
 	-rm -rf .libs _libs
+	-rm -rf zsign/src/.libs zsign/src/_libs
+	-rm -rf zsign/src/common/.libs zsign/src/common/_libs
+	-rm -rf zsign/src/third-party/minizip/.libs zsign/src/third-party/minizip/_libs
+	-rm -rf zsign/src/third-party/zlib/.libs zsign/src/third-party/zlib/_libs
 
 # This directory's subdirectories are mostly independent; you can cd
 # into them and run 'make' without going through this Makefile.
@@ -631,7 +1008,7 @@ print-distfiles-am:
 	done
 check-am: all-am
 check: check-recursive
-all-am: Makefile
+all-am: Makefile $(LTLIBRARIES)
 installdirs: installdirs-recursive
 installdirs-am:
 install: install-recursive
@@ -660,17 +1037,59 @@ clean-generic:
 distclean-generic:
 	-$(am__rm_f) $(CONFIG_CLEAN_FILES)
 	-test . = "$(srcdir)" || $(am__rm_f) $(CONFIG_CLEAN_VPATH_FILES)
+	-$(am__rm_f) zsign/src/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/common/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/common/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/third-party/minizip/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/third-party/minizip/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/third-party/zlib/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) zsign/src/third-party/zlib/$(am__dirstamp)
 
 maintainer-clean-generic:
 	@echo "This command is intended for maintainers to use"
 	@echo "it deletes files that may require special tools to rebuild."
 clean: clean-recursive
 
-clean-am: clean-generic clean-libtool mostlyclean-am
+clean-am: clean-generic clean-libtool clean-noinstLTLIBRARIES \
+	mostlyclean-am
 
 distclean: distclean-recursive
+	-rm -f zsign/src/$(DEPDIR)/archo.Plo
+	-rm -f zsign/src/$(DEPDIR)/bundle.Plo
+	-rm -f zsign/src/$(DEPDIR)/certcheck.Plo
+	-rm -f zsign/src/$(DEPDIR)/macho.Plo
+	-rm -f zsign/src/$(DEPDIR)/metadata.Plo
+	-rm -f zsign/src/$(DEPDIR)/openssl.Plo
+	-rm -f zsign/src/$(DEPDIR)/signing.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/archive.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/fs.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/json.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/log.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/sha.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/timer.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/util.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/ioapi.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/unzip.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/zip.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/adler32.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/compress.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/crc32.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/deflate.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzclose.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzlib.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzread.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzwrite.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/infback.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inffast.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inflate.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inftrees.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/trees.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/uncompr.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/zutil.Plo
 	-rm -f Makefile
-distclean-am: clean-am distclean-generic distclean-tags
+distclean-am: clean-am distclean-compile distclean-generic \
+	distclean-tags
 
 dvi: dvi-recursive
 
@@ -713,12 +1132,45 @@ install-ps-am:
 installcheck-am:
 
 maintainer-clean: maintainer-clean-recursive
+	-rm -f zsign/src/$(DEPDIR)/archo.Plo
+	-rm -f zsign/src/$(DEPDIR)/bundle.Plo
+	-rm -f zsign/src/$(DEPDIR)/certcheck.Plo
+	-rm -f zsign/src/$(DEPDIR)/macho.Plo
+	-rm -f zsign/src/$(DEPDIR)/metadata.Plo
+	-rm -f zsign/src/$(DEPDIR)/openssl.Plo
+	-rm -f zsign/src/$(DEPDIR)/signing.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/archive.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/fs.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/json.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/log.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/sha.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/timer.Plo
+	-rm -f zsign/src/common/$(DEPDIR)/util.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/ioapi.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/unzip.Plo
+	-rm -f zsign/src/third-party/minizip/$(DEPDIR)/zip.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/adler32.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/compress.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/crc32.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/deflate.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzclose.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzlib.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzread.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/gzwrite.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/infback.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inffast.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inflate.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/inftrees.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/trees.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/uncompr.Plo
+	-rm -f zsign/src/third-party/zlib/$(DEPDIR)/zutil.Plo
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic
 
 mostlyclean: mostlyclean-recursive
 
-mostlyclean-am: mostlyclean-generic mostlyclean-libtool
+mostlyclean-am: mostlyclean-compile mostlyclean-generic \
+	mostlyclean-libtool
 
 pdf: pdf-recursive
 
@@ -732,9 +1184,10 @@ uninstall-am:
 
 .MAKE: $(am__recursive_targets) install-am install-strip
 
-.PHONY: $(am__recursive_targets) CTAGS GTAGS TAGS all all-am check \
-	check-am clean clean-generic clean-libtool cscopelist-am ctags \
-	ctags-am distclean distclean-generic distclean-libtool \
+.PHONY: $(am__recursive_targets) CTAGS GTAGS TAGS all all-am \
+	am--depfiles check check-am clean clean-generic clean-libtool \
+	clean-noinstLTLIBRARIES cscopelist-am ctags ctags-am distclean \
+	distclean-compile distclean-generic distclean-libtool \
 	distclean-tags distdir dvi dvi-am html html-am info info-am \
 	install install-am install-data install-data-am install-dvi \
 	install-dvi-am install-exec install-exec-am install-html \
@@ -742,9 +1195,10 @@ uninstall-am:
 	install-pdf install-pdf-am install-ps install-ps-am \
 	install-strip installcheck installcheck-am installdirs \
 	installdirs-am maintainer-clean maintainer-clean-generic \
-	mostlyclean mostlyclean-generic mostlyclean-libtool pdf pdf-am \
-	print-distfiles print-distfiles-am ps ps-am tags tags-am \
-	uninstall uninstall-am
+	mostlyclean mostlyclean-compile mostlyclean-generic \
+	mostlyclean-libtool pdf pdf-am print-distfiles \
+	print-distfiles-am ps ps-am tags tags-am uninstall \
+	uninstall-am
 
 .PRECIOUS: Makefile
 

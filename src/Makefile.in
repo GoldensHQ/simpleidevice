@@ -152,20 +152,22 @@ am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	bt_packet_logger.lo backup2.lo sid_error.lo sid_device.lo \
 	sid_afc.lo sid_installation_proxy.lo sid_house_arrest.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
-	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo
+	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo \
+	sid_zsign.lo
 libimobiledevice_1_0_la_OBJECTS =  \
 	$(am_libimobiledevice_1_0_la_OBJECTS)
 AM_V_lt = $(am__v_lt_@AM_V@)
 am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
 am__v_lt_0 = --silent
 am__v_lt_1 = 
-libimobiledevice_1_0_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC \
-	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
-	$(AM_CFLAGS) $(CFLAGS) $(libimobiledevice_1_0_la_LDFLAGS) \
+libimobiledevice_1_0_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX \
+	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CXXLD) \
+	$(AM_CXXFLAGS) $(CXXFLAGS) $(libimobiledevice_1_0_la_LDFLAGS) \
 	$(LDFLAGS) -o $@
 am__DEPENDENCIES_1 =
 libimobiledevice_1_0_la_DEPENDENCIES =  \
-	$(top_builddir)/common/libinternalcommon.la $(am__append_1) \
+	$(top_builddir)/common/libinternalcommon.la \
+	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
 	$(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
@@ -204,8 +206,8 @@ am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/sid_mobileconfig.Plo \
 	./$(DEPDIR)/sid_notification_proxy.Plo \
 	./$(DEPDIR)/sid_screenshot.Plo ./$(DEPDIR)/sid_springboard.Plo \
-	./$(DEPDIR)/sid_syslog.Plo ./$(DEPDIR)/syslog_relay.Plo \
-	./$(DEPDIR)/webinspector.Plo
+	./$(DEPDIR)/sid_syslog.Plo ./$(DEPDIR)/sid_zsign.Plo \
+	./$(DEPDIR)/syslog_relay.Plo ./$(DEPDIR)/webinspector.Plo
 am__mv = mv -f
 AM_JOBSERVER_no =
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
@@ -226,6 +228,24 @@ AM_V_CCLD = $(am__v_CCLD_@AM_V@)
 am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
+CXXCOMPILE = $(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) \
+	$(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS)
+LTCXXCOMPILE = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=compile $(CXX) $(DEFS) \
+	$(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+	$(AM_CXXFLAGS) $(CXXFLAGS)
+AM_V_CXX = $(am__v_CXX_@AM_V@)
+am__v_CXX_ = $(am__v_CXX_@AM_DEFAULT_V@)
+am__v_CXX_0 = @echo "  CXX     " $@;
+am__v_CXX_1 = 
+CXXLD = $(CXX)
+CXXLINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(AM_CXXFLAGS) \
+	$(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
+AM_V_CXXLD = $(am__v_CXXLD_@AM_V@)
+am__v_CXXLD_ = $(am__v_CXXLD_@AM_DEFAULT_V@)
+am__v_CXXLD_0 = @echo "  CXXLD   " $@;
+am__v_CXXLD_1 = 
 SOURCES = $(libimobiledevice_1_0_la_SOURCES)
 DIST_SOURCES = $(libimobiledevice_1_0_la_SOURCES)
 am__can_run_installinfo = \
@@ -447,7 +467,16 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir)/include \
 	-I$(top_srcdir)/3rd_party/libsrp6a-sha512 \
 	-I$(top_srcdir)/3rd_party/ed25519 \
-	-I$(top_srcdir)
+	-I$(top_srcdir)/3rd_party/zsign/src \
+	-I$(top_srcdir)/3rd_party/zsign/src/common \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
+	-I$(top_srcdir) \
+	$(ssl_lib_CFLAGS) \
+	$(libplist_CFLAGS) \
+	$(libusbmuxd_CFLAGS) \
+	$(libzip_CFLAGS) \
+	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
 	$(GLOBAL_CFLAGS) \
@@ -469,7 +498,8 @@ AM_LDFLAGS = \
 
 lib_LTLIBRARIES = libimobiledevice-1.0.la
 libimobiledevice_1_0_la_LIBADD =  \
-	$(top_builddir)/common/libinternalcommon.la $(am__append_1) \
+	$(top_builddir)/common/libinternalcommon.la \
+	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
 	$(am__append_4)
 libimobiledevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info \
 	$(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined $(am__append_2) \
@@ -516,14 +546,15 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_springboard.c \
 	sid_screenshot.c \
 	sid_syslog.c \
-	sid_notification_proxy.c
+	sid_notification_proxy.c \
+	sid_zsign.cpp
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libimobiledevice-1.0.pc simpleidevice-1.0.pc
 all: all-am
 
 .SUFFIXES:
-.SUFFIXES: .c .lo .o .obj
+.SUFFIXES: .c .cpp .lo .o .obj
 $(srcdir)/Makefile.in:  $(srcdir)/Makefile.am  $(am__configure_deps)
 	@for dep in $?; do \
 	  case '$(am__configure_deps)' in \
@@ -592,7 +623,7 @@ clean-libLTLIBRARIES:
 	$(am__rm_f) $${locs}
 
 libimobiledevice-1.0.la: $(libimobiledevice_1_0_la_OBJECTS) $(libimobiledevice_1_0_la_DEPENDENCIES) $(EXTRA_libimobiledevice_1_0_la_DEPENDENCIES) 
-	$(AM_JOBSERVER)$(AM_V_CCLD)$(libimobiledevice_1_0_la_LINK) -rpath $(libdir) $(libimobiledevice_1_0_la_OBJECTS) $(libimobiledevice_1_0_la_LIBADD) $(LIBS)
+	$(AM_JOBSERVER)$(AM_V_CXXLD)$(libimobiledevice_1_0_la_LINK) -rpath $(libdir) $(libimobiledevice_1_0_la_OBJECTS) $(libimobiledevice_1_0_la_LIBADD) $(LIBS)
 
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
@@ -640,6 +671,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_screenshot.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_springboard.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_syslog.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_zsign.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/syslog_relay.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/webinspector.Plo@am__quote@ # am--include-marker
 
@@ -669,6 +701,27 @@ am--depfiles: $(am__depfiles_remade)
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_JOBSERVER)$(AM_V_CC)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(LTCOMPILE) -c -o $@ $<
+
+.cpp.o:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ $<
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ $<
+
+.cpp.obj:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ `$(CYGPATH_W) '$<'`
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ `$(CYGPATH_W) '$<'`
+
+.cpp.lo:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(LTCXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ $<
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Plo
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(LTCXXCOMPILE) -c -o $@ $<
 
 mostlyclean-libtool:
 	-rm -f *.lo
@@ -904,6 +957,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
 	-rm -f ./$(DEPDIR)/sid_springboard.Plo
 	-rm -f ./$(DEPDIR)/sid_syslog.Plo
+	-rm -f ./$(DEPDIR)/sid_zsign.Plo
 	-rm -f ./$(DEPDIR)/syslog_relay.Plo
 	-rm -f ./$(DEPDIR)/webinspector.Plo
 	-rm -f Makefile
@@ -991,6 +1045,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
 	-rm -f ./$(DEPDIR)/sid_springboard.Plo
 	-rm -f ./$(DEPDIR)/sid_syslog.Plo
+	-rm -f ./$(DEPDIR)/sid_zsign.Plo
 	-rm -f ./$(DEPDIR)/syslog_relay.Plo
 	-rm -f ./$(DEPDIR)/webinspector.Plo
 	-rm -f Makefile

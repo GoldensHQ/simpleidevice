@@ -33,7 +33,8 @@ bin_PROGRAMS = \
 	idevicecrashreport \
 		idevicesetlocation\
 	ideviceinstaller\
-	afcclient
+	afcclient \
+	zsign
 
 
 idevicebtlogger_SOURCES = idevicebtlogger.c
@@ -149,3 +150,8 @@ if HAVE_READLINE
   afcclient_LDFLAGS += $(readline_LIBS)
 endif
 afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
+
+zsign_SOURCES = $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+zsign_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/3rd_party/zsign/src -I$(top_srcdir)/3rd_party/zsign/src/common -I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib -I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip $(ssl_lib_CFLAGS)
+zsign_CXXFLAGS = -std=c++11 -O2 -Wno-unused-result -DZSIGN_VERSION=1.1.3
+zsign_LDADD = $(top_builddir)/3rd_party/libzsign.la $(ssl_lib_LIBS)

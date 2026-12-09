@@ -2,7 +2,16 @@ AM_CPPFLAGS = \
 	-I$(top_srcdir)/include \
 	-I$(top_srcdir)/3rd_party/libsrp6a-sha512 \
 	-I$(top_srcdir)/3rd_party/ed25519 \
-	-I$(top_srcdir)
+	-I$(top_srcdir)/3rd_party/zsign/src \
+	-I$(top_srcdir)/3rd_party/zsign/src/common \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib \
+	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
+	-I$(top_srcdir) \
+	$(ssl_lib_CFLAGS) \
+	$(libplist_CFLAGS) \
+	$(libusbmuxd_CFLAGS) \
+	$(libzip_CFLAGS) \
+	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
 	$(GLOBAL_CFLAGS) \
@@ -23,7 +32,7 @@ AM_LDFLAGS = \
 	$(limd_glue_LIBS)
 
 lib_LTLIBRARIES = libimobiledevice-1.0.la
-libimobiledevice_1_0_la_LIBADD = $(top_builddir)/common/libinternalcommon.la
+libimobiledevice_1_0_la_LIBADD = $(top_builddir)/common/libinternalcommon.la $(top_builddir)/3rd_party/libzsign.la
 if HAVE_WIRELESS_PAIRING
 libimobiledevice_1_0_la_LIBADD += $(top_builddir)/3rd_party/ed25519/libed25519.la $(top_builddir)/3rd_party/libsrp6a-sha512/libsrp6a-sha512.la
 endif
@@ -73,7 +82,8 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_springboard.c \
 	sid_screenshot.c \
 	sid_syslog.c \
-	sid_notification_proxy.c
+	sid_notification_proxy.c \
+	sid_zsign.cpp
 
 if WIN32
 libimobiledevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc

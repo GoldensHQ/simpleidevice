@@ -1,0 +1,3 @@
+[submodule "3rd_party/zsign"]
+	path = 3rd_party/zsign
+	url = https://github.com/zhlynn/zsign.git

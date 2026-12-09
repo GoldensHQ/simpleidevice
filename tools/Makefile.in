@@ -100,7 +100,7 @@ bin_PROGRAMS = idevicebtlogger$(EXEEXT) idevice_id$(EXEEXT) \
 	idevicedebug$(EXEEXT) idevicedevmodectl$(EXEEXT) \
 	idevicenotificationproxy$(EXEEXT) idevicecrashreport$(EXEEXT) \
 	idevicesetlocation$(EXEEXT) ideviceinstaller$(EXEEXT) \
-	afcclient$(EXEEXT)
+	afcclient$(EXEEXT) zsign$(EXEEXT)
 @HAVE_READLINE_TRUE@am__append_1 = $(readline_CFLAGS)
 @HAVE_READLINE_TRUE@am__append_2 = $(readline_LIBS)
 subdir = tools
@@ -263,6 +263,11 @@ idevicesyslog_OBJECTS = $(am_idevicesyslog_OBJECTS)
 idevicesyslog_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) \
 	$(LIBTOOLFLAGS) --mode=link $(CCLD) $(idevicesyslog_CFLAGS) \
 	$(CFLAGS) $(idevicesyslog_LDFLAGS) $(LDFLAGS) -o $@
+am_zsign_OBJECTS = zsign-zsign.$(OBJEXT)
+zsign_OBJECTS = $(am_zsign_OBJECTS)
+zsign_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(zsign_CXXFLAGS) \
+	$(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__DEPENDENCIES_1 =
 afcclient_DEPENDENCIES = $(top_builddir)/src/libimobiledevice-1.0.la \
 	$(am__DEPENDENCIES_1)
@@ -311,6 +316,8 @@ idevicesetlocation_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicesyslog_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
+zsign_DEPENDENCIES = $(top_builddir)/3rd_party/libzsign.la \
+	$(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
 am__v_P_0 = false
@@ -347,7 +354,8 @@ am__depfiles_remade = ./$(DEPDIR)/afcclient-afcclient.Po \
 	./$(DEPDIR)/ideviceprovision-ideviceprovision.Po \
 	./$(DEPDIR)/idevicescreenshot-idevicescreenshot.Po \
 	./$(DEPDIR)/idevicesetlocation-idevicesetlocation.Po \
-	./$(DEPDIR)/idevicesyslog-idevicesyslog.Po
+	./$(DEPDIR)/idevicesyslog-idevicesyslog.Po \
+	./$(DEPDIR)/zsign-zsign.Po
 am__mv = mv -f
 AM_JOBSERVER_no =
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
@@ -368,6 +376,24 @@ AM_V_CCLD = $(am__v_CCLD_@AM_V@)
 am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
+CXXCOMPILE = $(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) \
+	$(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS)
+LTCXXCOMPILE = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=compile $(CXX) $(DEFS) \
+	$(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) \
+	$(AM_CXXFLAGS) $(CXXFLAGS)
+AM_V_CXX = $(am__v_CXX_@AM_V@)
+am__v_CXX_ = $(am__v_CXX_@AM_DEFAULT_V@)
+am__v_CXX_0 = @echo "  CXX     " $@;
+am__v_CXX_1 = 
+CXXLD = $(CXX)
+CXXLINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
+	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(AM_CXXFLAGS) \
+	$(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
+AM_V_CXXLD = $(am__v_CXXLD_@AM_V@)
+am__v_CXXLD_ = $(am__v_CXXLD_@AM_DEFAULT_V@)
+am__v_CXXLD_0 = @echo "  CXXLD   " $@;
+am__v_CXXLD_1 = 
 SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicebackup_SOURCES) $(idevicebackup2_SOURCES) \
 	$(idevicebtlogger_SOURCES) $(idevicecrashreport_SOURCES) \
@@ -379,7 +405,7 @@ SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicename_SOURCES) $(idevicenotificationproxy_SOURCES) \
 	$(idevicepair_SOURCES) $(ideviceprovision_SOURCES) \
 	$(idevicescreenshot_SOURCES) $(idevicesetlocation_SOURCES) \
-	$(idevicesyslog_SOURCES)
+	$(idevicesyslog_SOURCES) $(zsign_SOURCES)
 DIST_SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicebackup_SOURCES) $(idevicebackup2_SOURCES) \
 	$(idevicebtlogger_SOURCES) $(idevicecrashreport_SOURCES) \
@@ -391,7 +417,7 @@ DIST_SOURCES = $(afcclient_SOURCES) $(idevice_id_SOURCES) \
 	$(idevicename_SOURCES) $(idevicenotificationproxy_SOURCES) \
 	$(idevicepair_SOURCES) $(ideviceprovision_SOURCES) \
 	$(idevicescreenshot_SOURCES) $(idevicesetlocation_SOURCES) \
-	$(idevicesyslog_SOURCES)
+	$(idevicesyslog_SOURCES) $(zsign_SOURCES)
 am__can_run_installinfo = \
   case $$AM_UPDATE_INFO_DIR in \
     n|no|NO) false;; \
@@ -705,10 +731,14 @@ afcclient_SOURCES = afcclient.c
 afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(am__append_1)
 afcclient_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS) $(am__append_2)
 afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
+zsign_SOURCES = $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+zsign_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/3rd_party/zsign/src -I$(top_srcdir)/3rd_party/zsign/src/common -I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib -I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip $(ssl_lib_CFLAGS)
+zsign_CXXFLAGS = -std=c++11 -O2 -Wno-unused-result -DZSIGN_VERSION=1.1.3
+zsign_LDADD = $(top_builddir)/3rd_party/libzsign.la $(ssl_lib_LIBS)
 all: all-am
 
 .SUFFIXES:
-.SUFFIXES: .c .lo .o .obj
+.SUFFIXES: .c .cpp .lo .o .obj
 $(srcdir)/Makefile.in:  $(srcdir)/Makefile.am  $(am__configure_deps)
 	@for dep in $?; do \
 	  case '$(am__configure_deps)' in \
@@ -871,6 +901,10 @@ idevicesyslog$(EXEEXT): $(idevicesyslog_OBJECTS) $(idevicesyslog_DEPENDENCIES) $
 	$(AM_JOBSERVER)@rm -f idevicesyslog$(EXEEXT)
 	$(AM_JOBSERVER)$(AM_V_CCLD)$(idevicesyslog_LINK) $(idevicesyslog_OBJECTS) $(idevicesyslog_LDADD) $(LIBS)
 
+zsign$(EXEEXT): $(zsign_OBJECTS) $(zsign_DEPENDENCIES) $(EXTRA_zsign_DEPENDENCIES) 
+	$(AM_JOBSERVER)@rm -f zsign$(EXEEXT)
+	$(AM_JOBSERVER)$(AM_V_CXXLD)$(zsign_LINK) $(zsign_OBJECTS) $(zsign_LDADD) $(LIBS)
+
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
 
@@ -899,6 +933,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicescreenshot-idevicescreenshot.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicesetlocation-idevicesetlocation.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idevicesyslog-idevicesyslog.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/zsign-zsign.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
 	@$(MKDIR_P) $(@D)
@@ -1235,6 +1270,41 @@ idevicesyslog-idevicesyslog.obj: idevicesyslog.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(idevicesyslog_CFLAGS) $(CFLAGS) -c -o idevicesyslog-idevicesyslog.obj `if test -f 'idevicesyslog.c'; then $(CYGPATH_W) 'idevicesyslog.c'; else $(CYGPATH_W) '$(srcdir)/idevicesyslog.c'; fi`
 
+.cpp.o:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ $<
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ $<
+
+.cpp.obj:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ `$(CYGPATH_W) '$<'`
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXXCOMPILE) -c -o $@ `$(CYGPATH_W) '$<'`
+
+.cpp.lo:
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(LTCXXCOMPILE) -MT $@ -MD -MP -MF $(DEPDIR)/$*.Tpo -c -o $@ $<
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/$*.Tpo $(DEPDIR)/$*.Plo
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(LTCXXCOMPILE) -c -o $@ $<
+
+zsign-zsign.o: $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(zsign_CPPFLAGS) $(CPPFLAGS) $(zsign_CXXFLAGS) $(CXXFLAGS) -MT zsign-zsign.o -MD -MP -MF $(DEPDIR)/zsign-zsign.Tpo -c -o zsign-zsign.o `test -f '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp' || echo '$(srcdir)/'`$(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/zsign-zsign.Tpo $(DEPDIR)/zsign-zsign.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$(top_srcdir)/3rd_party/zsign/src/zsign.cpp' object='zsign-zsign.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(zsign_CPPFLAGS) $(CPPFLAGS) $(zsign_CXXFLAGS) $(CXXFLAGS) -c -o zsign-zsign.o `test -f '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp' || echo '$(srcdir)/'`$(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+
+zsign-zsign.obj: $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
+@am__fastdepCXX_TRUE@	$(AM_JOBSERVER)$(AM_V_CXX)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(zsign_CPPFLAGS) $(CPPFLAGS) $(zsign_CXXFLAGS) $(CXXFLAGS) -MT zsign-zsign.obj -MD -MP -MF $(DEPDIR)/zsign-zsign.Tpo -c -o zsign-zsign.obj `if test -f '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; then $(CYGPATH_W) '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; else $(CYGPATH_W) '$(srcdir)/$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; fi`
+@am__fastdepCXX_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/zsign-zsign.Tpo $(DEPDIR)/zsign-zsign.Po
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	$(AM_JOBSERVER)$(AM_V_CXX)source='$(top_srcdir)/3rd_party/zsign/src/zsign.cpp' object='zsign-zsign.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCXX_FALSE@	DEPDIR=$(DEPDIR) $(CXXDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCXX_FALSE@	$(AM_JOBSERVER@am__nodep@)$(AM_V_CXX@am__nodep@)$(CXX) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(zsign_CPPFLAGS) $(CPPFLAGS) $(zsign_CXXFLAGS) $(CXXFLAGS) -c -o zsign-zsign.obj `if test -f '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; then $(CYGPATH_W) '$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; else $(CYGPATH_W) '$(srcdir)/$(top_srcdir)/3rd_party/zsign/src/zsign.cpp'; fi`
+
 mostlyclean-libtool:
 	-rm -f *.lo
 
@@ -1429,6 +1499,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/idevicescreenshot-idevicescreenshot.Po
 	-rm -f ./$(DEPDIR)/idevicesetlocation-idevicesetlocation.Po
 	-rm -f ./$(DEPDIR)/idevicesyslog-idevicesyslog.Po
+	-rm -f ./$(DEPDIR)/zsign-zsign.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
 	distclean-tags
@@ -1496,6 +1567,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/idevicescreenshot-idevicescreenshot.Po
 	-rm -f ./$(DEPDIR)/idevicesetlocation-idevicesetlocation.Po
 	-rm -f ./$(DEPDIR)/idevicesyslog-idevicesyslog.Po
+	-rm -f ./$(DEPDIR)/zsign-zsign.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic
 
