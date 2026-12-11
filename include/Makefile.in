@@ -409,6 +409,10 @@ nobase_include_HEADERS = \
 	simpleidevice/syslog.h \
 	simpleidevice/notification_proxy.h \
 	simpleidevice/backup2.h \
+	simpleidevice/mobileconfig.h \
+	simpleidevice/apple_id.h \
+	simpleidevice/developer.h \
+	simpleidevice/zsign.h \
 	simpleidevice/simpleidevice.h
 
 all: all-am

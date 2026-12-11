@@ -1,0 +1,374 @@
+/*
+ * sid_developer.cpp
+ * Apple Developer Portal (developerservices2.apple.com) support for free-account
+ * sideloading: teams, device registration, development certificates.
+ *
+ * Copyright (c) 2026 simpleidevice contributors.
+ * LGPL-2.1-or-later.
+ */
+
+extern "C" {
+#include "sid_internal.h"
+}
+#include "sid_http.h"
+
+#include <simpleidevice/developer.h>
+
+#include <openssl/bn.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+#include <openssl/rand.h>
+
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <map>
+#include <string>
+#include <vector>
+
+using sid::Headers;
+using sid::HttpClient;
+using sid::HttpResponse;
+
+#define DEV_CLIENT_ID "XABBG36SBA"
+#define DEV_PROTOCOL "QH65B2"
+#define DEV_BASE "https://developerservices2.apple.com/services/QH65B2/"
+
+static std::string make_uuid()
+{
+	unsigned char bytes[16];
+	if (RAND_bytes(bytes, sizeof(bytes)) != 1) {
+		for (size_t i = 0; i < sizeof(bytes); i++) bytes[i] = static_cast<unsigned char>(rand());
+	}
+	bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0f) | 0x40);
+	bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3f) | 0x80);
+	char buf[40];
+	snprintf(buf, sizeof(buf),
+	         "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+	         bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+	         bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+	std::string result = buf;
+	for (char& c : result) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+	return result;
+}
+
+struct sid_developer {
+	std::string adsid;
+	std::string token;
+	sid_anisette_t *anisette;
+};
+
+static std::string plist_string(plist_t node, const char *key)
+{
+	if (!node) return "";
+	plist_t item = plist_dict_get_item(node, key);
+	if (!item || plist_get_node_type(item) != PLIST_STRING) return "";
+	char *value = nullptr;
+	plist_get_string_val(item, &value);
+	std::string result = value ? value : "";
+	free(value);
+	return result;
+}
+
+static std::string plist_data_str(plist_t node, const char *key)
+{
+	if (!node) return "";
+	plist_t item = plist_dict_get_item(node, key);
+	if (!item || plist_get_node_type(item) != PLIST_DATA) return "";
+	char *value = nullptr;
+	uint64_t length = 0;
+	plist_get_data_val(item, &value, &length);
+	std::string result = value ? std::string(value, static_cast<size_t>(length)) : "";
+	free(value);
+	return result;
+}
+
+static int64_t plist_integer(plist_t node, const char *key, int64_t fallback = 0)
+{
+	if (!node) return fallback;
+	plist_t item = plist_dict_get_item(node, key);
+	if (!item) return fallback;
+	if (plist_get_node_type(item) == PLIST_INT) {
+		int64_t value = 0;
+		plist_get_int_val(item, &value);
+		return value;
+	}
+	return fallback;
+}
+
+static plist_t plist_from_string(const std::string &xml, std::string *error)
+{
+	plist_t node = nullptr;
+	if (plist_from_xml(xml.data(), static_cast<uint32_t>(xml.size()), &node) != PLIST_ERR_SUCCESS || !node) {
+		if (error) *error = "invalid plist response from developer portal";
+		return nullptr;
+	}
+	return node;
+}
+
+static std::string plist_to_string(plist_t node)
+{
+	if (!node) return "";
+	char *xml = nullptr;
+	uint32_t length = 0;
+	if (plist_to_xml(node, &xml, &length) != PLIST_ERR_SUCCESS || !xml) return "";
+	std::string result(xml, length);
+	free(xml);
+	return result;
+}
+
+static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
+                       const char *team_id, plist_t *response_out, std::string *error)
+{
+	if (!dev || !action || !body || !response_out) {
+		if (error) *error = "invalid argument";
+		return false;
+	}
+	*response_out = nullptr;
+
+	plist_dict_set_item(body, "clientId", plist_new_string(DEV_CLIENT_ID));
+	plist_dict_set_item(body, "protocolVersion", plist_new_string(DEV_PROTOCOL));
+	plist_dict_set_item(body, "requestId", plist_new_string(make_uuid().c_str()));
+	if (team_id && *team_id)
+		plist_dict_set_item(body, "teamId", plist_new_string(team_id));
+
+	Headers headers;
+	headers.emplace_back("Content-Type", "text/x-xml-plist");
+	headers.emplace_back("Accept", "text/x-xml-plist");
+	headers.emplace_back("Accept-Language", "en-us");
+	headers.emplace_back("User-Agent", "Xcode");
+	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
+	headers.emplace_back("X-Xcode-Version", "11.2 (11B41)");
+	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
+	headers.emplace_back("X-Apple-GS-Token", dev->token);
+
+	plist_t anisette_headers = nullptr;
+	sid_error_t ae = sid_anisette_get_headers(dev->anisette, &anisette_headers);
+	if (ae != SID_E_SUCCESS) {
+		if (error) *error = "could not obtain anisette headers";
+		return false;
+	}
+	const char *keys[] = {"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M",
+	                      "X-Apple-I-MD-RINFO", "X-Apple-I-MD-LU"};
+	for (const char *key : keys) {
+		plist_t item = plist_dict_get_item(anisette_headers, key);
+		if (item && plist_get_node_type(item) == PLIST_STRING) {
+			char *value = nullptr;
+			plist_get_string_val(item, &value);
+			if (value) headers.emplace_back(key, value);
+			free(value);
+		}
+	}
+	plist_free(anisette_headers);
+
+	std::string url = std::string(DEV_BASE) + action + ".action?clientId=" DEV_CLIENT_ID;
+	HttpClient http;
+	http.set_timeout(30);
+	HttpResponse response;
+	if (!http.request("POST", url, headers, plist_to_string(body), &response, error))
+		return false;
+	if (response.status < 200 || response.status >= 300) {
+		if (error) *error = "developer portal returned HTTP " + std::to_string(response.status);
+		return false;
+	}
+	plist_t root = plist_from_string(response.body, error);
+	if (!root) return false;
+
+	int64_t result_code = plist_integer(root, "resultCode", 0);
+	/* Some responses nest resultCode inside; check top-level only. */
+	if (result_code != 0) {
+		std::string msg = plist_string(root, "resultString");
+		if (msg.empty()) msg = plist_string(root, "userString");
+		if (error) *error = (msg.empty() ? "developer portal error " : msg + " ") +
+		                    "(" + std::to_string(result_code) + ")";
+		plist_free(root);
+		return false;
+	}
+	*response_out = root;
+	return true;
+}
+
+extern "C" sid_error_t sid_developer_new(sid_developer_t **out, const char *adsid,
+                                         const char *xcode_token, sid_anisette_t *anisette)
+{
+	if (!out || !adsid || !*adsid || !xcode_token || !*xcode_token || !anisette)
+		return sid_fail(SID_E_INVALID_ARG, "sid_developer_new: NULL argument");
+	*out = nullptr;
+	sid_developer_t *dev = new sid_developer();
+	dev->adsid = adsid;
+	dev->token = xcode_token;
+	dev->anisette = anisette;
+	*out = dev;
+	return SID_E_SUCCESS;
+}
+
+extern "C" void sid_developer_free(sid_developer_t *developer)
+{
+	delete developer;
+}
+
+extern "C" sid_error_t sid_developer_list_teams(sid_developer_t *developer, plist_t *teams_out)
+{
+	if (!developer || !teams_out) return sid_fail(SID_E_INVALID_ARG, "sid_developer_list_teams: NULL argument");
+	*teams_out = nullptr;
+	plist_t body = plist_new_dict();
+	plist_t response = nullptr;
+	std::string error;
+	if (!qh_request(developer, "listTeams", body, nullptr, &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "listTeams failed" : error.c_str());
+	}
+	plist_free(body);
+
+	plist_t teams = plist_dict_get_item(response, "teams");
+	plist_t copy = teams ? plist_copy(teams) : plist_new_array();
+	plist_free(response);
+	*teams_out = copy;
+	return SID_E_SUCCESS;
+}
+
+extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
+                                                    const char *team_id, const char *udid,
+                                                    const char *name, const char *platform)
+{
+	if (!developer || !team_id || !*team_id || !udid || !*udid)
+		return sid_fail(SID_E_INVALID_ARG, "sid_developer_register_device: NULL argument");
+	std::string device_name = name && *name ? name : "iPhone";
+	std::string plat = platform && *platform ? platform : "ios";
+
+	plist_t body = plist_new_dict();
+	plist_dict_set_item(body, "deviceNumber", plist_new_string(udid));
+	plist_dict_set_item(body, "name", plist_new_string(device_name.c_str()));
+	plist_dict_set_item(body, "DTDK_Platform", plist_new_string(plat.c_str()));
+
+	plist_t response = nullptr;
+	std::string error;
+	if (!qh_request(developer, "ios/addDevice", body, team_id, &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addDevice failed" : error.c_str());
+	}
+	plist_free(body);
+	plist_free(response);
+	return SID_E_SUCCESS;
+}
+
+static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std::string *error)
+{
+	RSA *rsa = RSA_new();
+	BIGNUM *e = BN_new();
+	BN_set_word(e, RSA_F4);
+	if (!RSA_generate_key_ex(rsa, 2048, e, nullptr)) {
+		if (error) *error = "RSA key generation failed";
+		BN_free(e); RSA_free(rsa);
+		return false;
+	}
+	EVP_PKEY *pkey = EVP_PKEY_new();
+	EVP_PKEY_assign_RSA(pkey, rsa);
+
+	X509_REQ *req = X509_REQ_new();
+	X509_NAME *subj = X509_REQ_get_subject_name(req);
+	X509_NAME_add_entry_by_txt(subj, "CN", MBSTRING_ASC,
+	                           reinterpret_cast<const unsigned char *>("Apple Development"), -1, -1, 0);
+	X509_REQ_set_pubkey(req, pkey);
+	X509_REQ_sign(req, pkey, EVP_sha256());
+
+	BIO *bio = BIO_new(BIO_s_mem());
+	if (!PEM_write_bio_X509_REQ(bio, req)) {
+		if (error) *error = "CSR PEM encoding failed";
+		BIO_free(bio); X509_REQ_free(req); EVP_PKEY_free(pkey); BN_free(e);
+		return false;
+	}
+	char *data = nullptr;
+	long len = BIO_get_mem_data(bio, &data);
+	if (len > 0 && data) csr_pem->assign(data, static_cast<size_t>(len));
+	BIO_free(bio);
+
+	BIO *bio2 = BIO_new(BIO_s_mem());
+	if (!PEM_write_bio_PrivateKey(bio2, pkey, nullptr, nullptr, 0, nullptr, nullptr)) {
+		if (error) *error = "private key PEM encoding failed";
+		BIO_free(bio2); X509_REQ_free(req); EVP_PKEY_free(pkey); BN_free(e);
+		return false;
+	}
+	char *data2 = nullptr;
+	long len2 = BIO_get_mem_data(bio2, &data2);
+	if (len2 > 0 && data2) key_pem->assign(data2, static_cast<size_t>(len2));
+	BIO_free(bio2);
+
+	X509_REQ_free(req);
+	EVP_PKEY_free(pkey);
+	BN_free(e);
+	return !csr_pem->empty() && !key_pem->empty();
+}
+
+extern "C" sid_error_t sid_developer_create_certificate(sid_developer_t *developer,
+                                                       const char *team_id,
+                                                       const char *machine_name,
+                                                       char **cert_pem_out,
+                                                       char **key_pem_out)
+{
+	if (!developer || !team_id || !*team_id || !cert_pem_out || !key_pem_out)
+		return sid_fail(SID_E_INVALID_ARG, "sid_developer_create_certificate: NULL argument");
+	*cert_pem_out = nullptr;
+	*key_pem_out = nullptr;
+
+	std::string csr_pem, key_pem, error;
+	if (!generate_csr_and_key(&csr_pem, &key_pem, &error))
+		return sid_fail(SID_E_CRYPTO, "%s", error.c_str());
+
+	std::string name = machine_name && *machine_name ? machine_name : "simpleidevice";
+
+	plist_t body = plist_new_dict();
+	plist_dict_set_item(body, "csrContent", plist_new_string(csr_pem.c_str()));
+	plist_dict_set_item(body, "machineId", plist_new_string(make_uuid().c_str()));
+	plist_dict_set_item(body, "machineName", plist_new_string(name.c_str()));
+
+	plist_t response = nullptr;
+	if (!qh_request(developer, "ios/submitDevelopmentCSR", body, team_id, &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "submitDevelopmentCSR failed" : error.c_str());
+	}
+	plist_free(body);
+
+	plist_t cert_request = plist_dict_get_item(response, "certRequest");
+	plist_t cert_data_node = nullptr;
+	if (cert_request) cert_data_node = plist_dict_get_item(cert_request, "certificate");
+	if (!cert_data_node) cert_data_node = plist_dict_get_item(response, "certificate");
+	if (!cert_data_node || plist_get_node_type(cert_data_node) != PLIST_DATA) {
+		plist_free(response);
+		return sid_fail(SID_E_PROTOCOL, "portal returned no certificate");
+	}
+	char *cert_bytes = nullptr;
+	uint64_t cert_len = 0;
+	plist_get_data_val(cert_data_node, &cert_bytes, &cert_len);
+	std::string cert_der = cert_bytes ? std::string(cert_bytes, static_cast<size_t>(cert_len)) : "";
+	free(cert_bytes);
+
+	/* Convert DER to PEM. */
+	const unsigned char *p = reinterpret_cast<const unsigned char *>(cert_der.data());
+	X509 *x509 = d2i_X509(nullptr, &p, static_cast<long>(cert_der.size()));
+	std::string cert_pem;
+	if (x509) {
+		BIO *bio = BIO_new(BIO_s_mem());
+		if (PEM_write_bio_X509(bio, x509)) {
+			char *data = nullptr;
+			long len = BIO_get_mem_data(bio, &data);
+			if (len > 0 && data) cert_pem.assign(data, static_cast<size_t>(len));
+		}
+		BIO_free(bio);
+		X509_free(x509);
+	}
+	plist_free(response);
+
+	if (cert_pem.empty())
+		return sid_fail(SID_E_PROTOCOL, "could not decode certificate");
+
+	*cert_pem_out = strdup(cert_pem.c_str());
+	*key_pem_out = strdup(key_pem.c_str());
+	return SID_E_SUCCESS;
+}
+
+extern "C" void sid_developer_free_string(char *value) { free(value); }

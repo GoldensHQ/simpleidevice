@@ -323,6 +323,7 @@ man ideviceinfo
 | `simpleidevice/backup2.h`        | Backup / restore engine                     |
 | `simpleidevice/mobileconfig.h`   | MCInstall cloud (supervision) configuration |
 | `simpleidevice/apple_id.h`       | Apple ID sign-in, anisette servers, app tokens |
+| `simpleidevice/developer.h`      | Developer Portal: teams, device registration, free certificates |
 
 ## Contributing
 

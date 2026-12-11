@@ -154,7 +154,7 @@ am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
 	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo \
 	sid_zsign.lo sid_json.lo sid_http.lo sid_srp.lo \
-	sid_apple_id.lo
+	sid_apple_id.lo sid_developer.lo
 libimobiledevice_1_0_la_OBJECTS =  \
 	$(am_libimobiledevice_1_0_la_OBJECTS)
 AM_V_lt = $(am__v_lt_@AM_V@)
@@ -201,9 +201,10 @@ am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/restore.Plo ./$(DEPDIR)/reverse_proxy.Plo \
 	./$(DEPDIR)/sbservices.Plo ./$(DEPDIR)/screenshotr.Plo \
 	./$(DEPDIR)/service.Plo ./$(DEPDIR)/sid_afc.Plo \
-	./$(DEPDIR)/sid_apple_id.Plo ./$(DEPDIR)/sid_device.Plo \
-	./$(DEPDIR)/sid_diagnostics.Plo ./$(DEPDIR)/sid_error.Plo \
-	./$(DEPDIR)/sid_house_arrest.Plo ./$(DEPDIR)/sid_http.Plo \
+	./$(DEPDIR)/sid_apple_id.Plo ./$(DEPDIR)/sid_developer.Plo \
+	./$(DEPDIR)/sid_device.Plo ./$(DEPDIR)/sid_diagnostics.Plo \
+	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_house_arrest.Plo \
+	./$(DEPDIR)/sid_http.Plo \
 	./$(DEPDIR)/sid_installation_proxy.Plo \
 	./$(DEPDIR)/sid_json.Plo ./$(DEPDIR)/sid_mobileconfig.Plo \
 	./$(DEPDIR)/sid_notification_proxy.Plo \
@@ -560,7 +561,8 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_json.cpp sid_json.h \
 	sid_http.cpp sid_http.h \
 	sid_srp.cpp sid_srp.h \
-	sid_apple_id.cpp
+	sid_apple_id.cpp \
+	sid_developer.cpp
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libimobiledevice-1.0.pc simpleidevice-1.0.pc
@@ -675,6 +677,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/service.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_afc.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_apple_id.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_developer.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_device.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_diagnostics.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_error.Plo@am__quote@ # am--include-marker
@@ -965,6 +968,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo
@@ -1057,6 +1061,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo

@@ -90,7 +90,8 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_json.cpp sid_json.h \
 	sid_http.cpp sid_http.h \
 	sid_srp.cpp sid_srp.h \
-	sid_apple_id.cpp
+	sid_apple_id.cpp \
+	sid_developer.cpp
 
 if WIN32
 libimobiledevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc

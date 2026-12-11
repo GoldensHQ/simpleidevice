@@ -23,5 +23,6 @@
 #include <simpleidevice/backup2.h>
 #include <simpleidevice/zsign.h>
 #include <simpleidevice/apple_id.h>
+#include <simpleidevice/developer.h>
 
 #endif /* SIMPLEIDEVICE_H */

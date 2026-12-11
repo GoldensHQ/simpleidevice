@@ -5,6 +5,9 @@
 #include "sid_http.h"
 
 #include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 
 #include <algorithm>
 #include <cctype>
@@ -62,6 +65,62 @@ std::string base64_decode(const std::string& input, bool* ok) {
 	return out;
 }
 
+/*
+ * Apple's PKI is not part of the Mozilla CA bundle that OpenSSL builds use by
+ * default.  Add the Apple Root CA to the verification store so that HTTPS
+ * requests to Apple services (GrandSlam, Developer Portal, anisette) succeed.
+ */
+static const char kAppleRootCA[] =
+	"-----BEGIN CERTIFICATE-----\n"
+	"MIIEuzCCA6OgAwIBAgIBAjANBgkqhkiG9w0BAQUFADBiMQswCQYDVQQGEwJVUzET\n"
+	"MBEGA1UEChMKQXBwbGUgSW5jLjEmMCQGA1UECxMdQXBwbGUgQ2VydGlmaWNhdGlv\n"
+	"biBBdXRob3JpdHkxFjAUBgNVBAMTDUFwcGxlIFJvb3QgQ0EwHhcNMDYwNDI1MjE0\n"
+	"MDM2WhcNMzUwMjA5MjE0MDM2WjBiMQswCQYDVQQGEwJVUzETMBEGA1UEChMKQXBw\n"
+	"bGUgSW5jLjEmMCQGA1UECxMdQXBwbGUgQ2VydGlmaWNhdGlvbiBBdXRob3JpdHkx\n"
+	"FjAUBgNVBAMTDUFwcGxlIFJvb3QgQ0EwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAw\n"
+	"ggEKAoIBAQDkkakJH5HbHkdQ6wXtXnmELes2oldMVeyLGYne+Uts9QerIjAC6Bg+\n"
+	"+FAJ039BqJj50cpmnCRrEdCju+QbKsMflZ56DKRHi1vUFjczy8QPTc4UadHJGXL1\n"
+	"XQ7Vf1+b8iUDulWPTV0N8WQ1IxVLFVkds5T39pyez1C6wVhQZ48ItCD3y6wsIG9w\n"
+	"tj8BMIy3Q88PnT3zK0koGsj+zrW5DtleHNbLPbU6rfQPDgCSC7EhFi501TwN22IW\n"
+	"q6NxkkdTVcGvL0Gz+PvjcM3mo0xFfh9Ma1CWQYnEdGILEINBhzOKgbEwWOxaBDKM\n"
+	"aLOPHd5lc/9nXmW8Sdh2nzMUZaF3lMktAgMBAAGjggF6MIIBdjAOBgNVHQ8BAf8E\n"
+	"BAMCAQYwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUK9BpR5R2Cf70a40uQKb3\n"
+	"R01/CF4wHwYDVR0jBBgwFoAUK9BpR5R2Cf70a40uQKb3R01/CF4wggERBgNVHSAE\n"
+	"ggEIMIIBBDCCAQAGCSqGSIb3Y2QFATCB8jAqBggrBgEFBQcCARYeaHR0cHM6Ly93\n"
+	"d3cuYXBwbGUuY29tL2FwcGxlY2EvMIHDBggrBgEFBQcCAjCBthqBs1JlbGlhbmNl\n"
+	"IG9uIHRoaXMgY2VydGlmaWNhdGUgYnkgYW55IHBhcnR5IGFzc3VtZXMgYWNjZXB0\n"
+	"YW5jZSBvZiB0aGUgdGhlbiBhcHBsaWNhYmxlIHN0YW5kYXJkIHRlcm1zIGFuZCBj\n"
+	"b25kaXRpb25zIG9mIHVzZSwgY2VydGlmaWNhdGUgcG9saWN5IGFuZCBjZXJ0aWZp\n"
+	"Y2F0aW9uIHByYWN0aWNlIHN0YXRlbWVudHMuMA0GCSqGSIb3DQEBBQUAA4IBAQBc\n"
+	"NplMLXi37Yyb3PN3m/J20ncwT8EfhYOFG5k9RzfyqZtAjizUsZAS2L70c5vu0mQP\n"
+	"y3lPNNiiPvl4/2vIB+x9OYOLUyDTOMSxv5pPCmv/K/xZpwUJfBdAVhEedNO3iyM7\n"
+	"R6PVbyTi69G3cN8PReEnyvFteO3ntRcXqNx+IjXKJdXZD9Zr1KIkIxH3oayPc4Fg\n"
+	"xhtbCS+SsvhESPBgOJ4V9T0mZyCKM2r3DYLP3uujL/lTaltkwGMzd/c6ByxW69oP\n"
+	"IQ7aunMZT7XZNn/Bh1XZp5m5MkL72NVxnn6hUrcbvZNCJBIqxw8dtk2cXmPIS4AX\n"
+	"UKqK1drk/NAJBzewdXUh\n"
+	"-----END CERTIFICATE-----\n";
+
+static CURLcode add_apple_root(CURL*, void* sslctx, void*) {
+	SSL_CTX* ctx = static_cast<SSL_CTX*>(sslctx);
+	X509_STORE* store = SSL_CTX_get_cert_store(ctx);
+	BIO* bio = BIO_new_mem_buf(kAppleRootCA, -1);
+	if (bio) {
+		X509* cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
+		if (cert) {
+			X509_STORE_add_cert(store, cert);
+			X509_free(cert);
+		}
+		BIO_free(bio);
+	}
+	return CURLE_OK;
+}
+
+static bool curl_uses_openssl() {
+	curl_version_info_data* info = curl_version_info(CURLVERSION_NOW);
+	return info && info->ssl_version &&
+	       std::strstr(info->ssl_version, "OpenSSL") != nullptr;
+}
+
 static size_t write_body(char* data, size_t size, size_t count, void* user) {
 	auto* body = static_cast<std::string*>(user);
 	body->append(data, size * count);
@@ -107,6 +166,9 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.4.0");
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYHOST, 2L);
+	if (curl_uses_openssl()) {
+		curl_easy_setopt(curl_, CURLOPT_SSL_CTX_FUNCTION, add_apple_root);
+	}
 
 	if (method != "GET") {
 		curl_easy_setopt(curl_, CURLOPT_CUSTOMREQUEST, method.c_str());
@@ -193,7 +255,7 @@ bool WebSocket::recv_text(std::string* text, bool* closed, std::string* error) {
 		FD_ZERO(&readfds);
 		FD_SET(socket, &readfds);
 		struct timeval timeout;
-		timeout.tv_sec = 10;
+		timeout.tv_sec = 30;
 		timeout.tv_usec = 0;
 		int ready = select(static_cast<int>(socket + 1), &readfds, nullptr, nullptr, &timeout);
 		if (ready == 0) {

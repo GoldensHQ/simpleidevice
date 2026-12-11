@@ -22,6 +22,7 @@ extern "C" {
 #include "sid_internal.h"
 }
 #include "sid_http.h"
+#include "simpleidevice/developer.h"
 #include "sid_json.h"
 #include "sid_srp.h"
 
@@ -241,7 +242,7 @@ public:
 	SidGrandSlam(const std::string& client_info, const std::string& user_agent)
 		: client_info_(client_info), user_agent_(user_agent), root_(nullptr)
 	{
-		http_.set_timeout(10);
+		http_.set_timeout(60);
 	}
 	~SidGrandSlam() { if (root_) plist_free(root_); }
 
@@ -381,7 +382,7 @@ struct sid_anisette {
 	HttpClient http;
 
 	sid_anisette() {
-		http.set_timeout(8);
+		http.set_timeout(60);
 		const char* home = getenv("HOME");
 		const char* xdg = getenv("XDG_CONFIG_HOME");
 		if (xdg && *xdg) state_path = std::string(xdg) + "/simpleidevice/anisette_state.json";
@@ -652,6 +653,7 @@ static bool anisette_fetch_headers(sid_anisette_t* anisette, size_t index,
 	plist_dict_set_item(dict, "X-Apple-I-MD", plist_new_string(password.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-M", plist_new_string(machine.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-RINFO", plist_new_string(routing.c_str()));
+	plist_dict_set_item(dict, "X-Apple-I-MD-LU", plist_new_string(hex_encode(state->md_lu).c_str()));
 	*headers = dict;
 	return true;
 }
@@ -1072,6 +1074,8 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	sid_error_t cpd_result = sid_anisette_get_cpd(account->anisette, &cpd);
 	if (cpd_result != SID_E_SUCCESS) {
 		*error = "could not obtain anisette data for sign-in";
+		const char* detail = sid_last_error();
+		if (detail && *detail) { *error += ": "; *error += detail; }
 		return false;
 	}
 
@@ -1173,6 +1177,8 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	plist_t proof_cpd = nullptr;
 	if (sid_anisette_get_cpd(account->anisette, &proof_cpd) != SID_E_SUCCESS) {
 		*error = "could not obtain anisette data for proof";
+		const char* detail = sid_last_error();
+		if (detail && *detail) { *error += ": "; *error += detail; }
 		return false;
 	}
 	plist_t complete = plist_new_dict();
@@ -1481,8 +1487,11 @@ extern "C" sid_error_t sid_apple_id_get_app_token(sid_apple_id_t* account,
 
 	plist_t cpd = nullptr;
 	sid_error_t cpd_result = sid_anisette_get_cpd(account->anisette, &cpd);
-	if (cpd_result != SID_E_SUCCESS)
-		return sid_fail(cpd_result, "could not obtain anisette data for app token");
+	if (cpd_result != SID_E_SUCCESS) {
+		const char* detail = sid_last_error();
+		return sid_fail(cpd_result, "could not obtain anisette data for app token: %s",
+		                detail && *detail ? detail : "unknown error");
+	}
 
 	plist_t body = plist_new_dict();
 	plist_dict_set_item(body, "Header", plist_new_dict());
@@ -1537,3 +1546,24 @@ extern "C" sid_error_t sid_apple_id_get_spd(sid_apple_id_t* account, plist_t* sp
 }
 
 extern "C" void sid_apple_id_free_string(char* value) { free(value); }
+
+extern "C" sid_error_t sid_developer_new_from_apple_id(sid_developer_t** out,
+                                                       sid_apple_id_t* account)
+{
+	if (!out || !account) return sid_fail(SID_E_INVALID_ARG, "sid_developer_new_from_apple_id: NULL argument");
+	*out = nullptr;
+	if (!account->spd || !account->gs || !account->anisette)
+		return sid_fail(SID_E_AUTH_FAILED, "sid_developer_new_from_apple_id: sign in first");
+
+	char* token = nullptr;
+	sid_error_t result = sid_apple_id_get_app_token(account, "com.apple.gs.xcode.auth", &token);
+	if (result != SID_E_SUCCESS) return result;
+
+	std::string adsid = plist_string(account->spd, "adsid");
+	sid_developer_t* dev = nullptr;
+	result = sid_developer_new(&dev, adsid.c_str(), token ? token : "", account->anisette);
+	sid_apple_id_free_string(token);
+	if (result != SID_E_SUCCESS) return result;
+	*out = dev;
+	return SID_E_SUCCESS;
+}
