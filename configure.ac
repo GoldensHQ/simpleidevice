@@ -55,7 +55,15 @@ PKG_CHECK_MODULES(libusbmuxd, libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION)
 PKG_CHECK_MODULES(libplist, libplist-2.0 >= $LIBPLIST_VERSION)
 PKG_CHECK_MODULES(limd_glue, libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION)
 PKG_CHECK_MODULES(libtatsu, libtatsu-1.0 >= $LIBTATSU_VERSION)
-PKG_CHECK_MODULES(libzip, libzip >= 0.10)
+# The build scripts satisfy this probe with a stub .pc (the engine never links
+# tatsu); only ideviceimagemounter needs a real library, so it is built only
+# when the module actually carries link flags.
+AM_CONDITIONAL([HAVE_TATSU], [test -n "$libtatsu_LIBS"])
+# libzip is optional: it is used only by the ideviceinstaller tool. The engine
+# itself reads IPA archives with the minizip copy bundled in 3rd_party/zsign,
+# so a build of the shipped library needs no system libzip at all.
+PKG_CHECK_MODULES(libzip, libzip >= 0.10, [have_libzip=yes], [have_libzip=no])
+AM_CONDITIONAL([HAVE_LIBZIP], [test "x$have_libzip" = "xyes"])
 # Apple ID / anisette HTTP (and V3 provisioning over WebSocket).
 PKG_CHECK_MODULES(libcurl, libcurl >= 7.86)
 AC_ARG_WITH([readline],

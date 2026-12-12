@@ -92,17 +92,24 @@ build_triplet = @build@
 host_triplet = @host@
 bin_PROGRAMS = idevicebtlogger$(EXEEXT) idevice_id$(EXEEXT) \
 	ideviceinfo$(EXEEXT) idevicename$(EXEEXT) idevicepair$(EXEEXT) \
-	idevicesyslog$(EXEEXT) ideviceimagemounter$(EXEEXT) \
-	idevicescreenshot$(EXEEXT) ideviceenterrecovery$(EXEEXT) \
-	idevicedate$(EXEEXT) idevicebackup$(EXEEXT) \
-	idevicebackup2$(EXEEXT) ideviceprovision$(EXEEXT) \
-	idevicedebugserverproxy$(EXEEXT) idevicediagnostics$(EXEEXT) \
-	idevicedebug$(EXEEXT) idevicedevmodectl$(EXEEXT) \
-	idevicenotificationproxy$(EXEEXT) idevicecrashreport$(EXEEXT) \
-	idevicesetlocation$(EXEEXT) ideviceinstaller$(EXEEXT) \
-	afcclient$(EXEEXT) ideviceappleid$(EXEEXT) zsign$(EXEEXT)
-@HAVE_READLINE_TRUE@am__append_1 = $(readline_CFLAGS)
-@HAVE_READLINE_TRUE@am__append_2 = $(readline_LIBS)
+	idevicesyslog$(EXEEXT) idevicescreenshot$(EXEEXT) \
+	ideviceenterrecovery$(EXEEXT) idevicedate$(EXEEXT) \
+	idevicebackup$(EXEEXT) idevicebackup2$(EXEEXT) \
+	ideviceprovision$(EXEEXT) idevicedebugserverproxy$(EXEEXT) \
+	idevicediagnostics$(EXEEXT) idevicedebug$(EXEEXT) \
+	idevicedevmodectl$(EXEEXT) idevicenotificationproxy$(EXEEXT) \
+	idevicecrashreport$(EXEEXT) idevicesetlocation$(EXEEXT) \
+	afcclient$(EXEEXT) ideviceappleid$(EXEEXT) zsign$(EXEEXT) \
+	$(am__EXEEXT_1) $(am__EXEEXT_2)
+
+# ideviceinstaller is the only tool that needs libzip; the engine does not.
+@HAVE_LIBZIP_TRUE@am__append_1 = ideviceinstaller
+
+# ideviceimagemounter is the only tool that needs a real libtatsu (the build
+# scripts provide a link-free stub for the engine's configure probe).
+@HAVE_TATSU_TRUE@am__append_2 = ideviceimagemounter
+@HAVE_READLINE_TRUE@am__append_3 = $(readline_CFLAGS)
+@HAVE_READLINE_TRUE@am__append_4 = $(readline_LIBS)
 subdir = tools
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/ac_pkg_cython.m4 \
@@ -120,6 +127,8 @@ mkinstalldirs = $(install_sh) -d
 CONFIG_HEADER = $(top_builddir)/config.h
 CONFIG_CLEAN_FILES =
 CONFIG_CLEAN_VPATH_FILES =
+@HAVE_LIBZIP_TRUE@am__EXEEXT_1 = ideviceinstaller$(EXEEXT)
+@HAVE_TATSU_TRUE@am__EXEEXT_2 = ideviceimagemounter$(EXEEXT)
 am__installdirs = "$(DESTDIR)$(bindir)"
 PROGRAMS = $(bin_PROGRAMS)
 am_afcclient_OBJECTS = afcclient-afcclient.$(OBJEXT)
@@ -275,39 +284,49 @@ zsign_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX $(AM_LIBTOOLFLAGS) \
 	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(zsign_CXXFLAGS) \
 	$(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__DEPENDENCIES_1 =
+@HAVE_READLINE_TRUE@am__DEPENDENCIES_2 = $(am__DEPENDENCIES_1)
 afcclient_DEPENDENCIES = $(top_builddir)/src/libimobiledevice-1.0.la \
-	$(am__DEPENDENCIES_1)
+	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_2)
 idevice_id_DEPENDENCIES = $(top_builddir)/src/libimobiledevice-1.0.la
 ideviceappleid_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 idevicebackup_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicebackup2_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicebtlogger_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicecrashreport_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicedate_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicedebug_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la \
-	$(top_builddir)/common/libinternalcommon.la
+	$(top_builddir)/common/libinternalcommon.la \
+	$(am__DEPENDENCIES_1)
 idevicedebugserverproxy_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicedevmodectl_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la \
-	$(top_builddir)/common/libinternalcommon.la
+	$(top_builddir)/common/libinternalcommon.la \
+	$(am__DEPENDENCIES_1)
 idevicediagnostics_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 ideviceenterrecovery_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 ideviceimagemounter_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 ideviceinfo_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 ideviceinstaller_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicename_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicenotificationproxy_DEPENDENCIES =  \
@@ -315,15 +334,18 @@ idevicenotificationproxy_DEPENDENCIES =  \
 idevicepair_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la \
 	$(top_builddir)/common/libinternalcommon.la \
-	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
+	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1) \
+	$(am__DEPENDENCIES_1)
 ideviceprovision_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 idevicescreenshot_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicesetlocation_DEPENDENCIES =  \
 	$(top_builddir)/src/libimobiledevice-1.0.la
 idevicesyslog_DEPENDENCIES =  \
-	$(top_builddir)/src/libimobiledevice-1.0.la
+	$(top_builddir)/src/libimobiledevice-1.0.la \
+	$(am__DEPENDENCIES_1)
 zsign_DEPENDENCIES = $(top_builddir)/3rd_party/libzsign.la \
 	$(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
@@ -669,28 +691,28 @@ idevicename_LDFLAGS = $(AM_LDFLAGS)
 idevicename_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 idevicepair_SOURCES = idevicepair.c
 idevicepair_CFLAGS = $(AM_CFLAGS)
-idevicepair_LDFLAGS = $(AM_LDFLAGS) $(libusbmuxd_LIBS)
-idevicepair_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la $(limd_glue_LIBS) $(ssl_lib_LIBS)
+idevicepair_LDFLAGS = $(AM_LDFLAGS)
+idevicepair_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la $(limd_glue_LIBS) $(ssl_lib_LIBS) $(libusbmuxd_LIBS)
 idevicesyslog_SOURCES = idevicesyslog.c
 idevicesyslog_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicesyslog_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicesyslog_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+idevicesyslog_LDFLAGS = $(AM_LDFLAGS)
+idevicesyslog_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 idevice_id_SOURCES = idevice_id.c
 idevice_id_CFLAGS = $(AM_CFLAGS)
 idevice_id_LDFLAGS = $(AM_LDFLAGS)
 idevice_id_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 idevicebackup_SOURCES = idevicebackup.c
 idevicebackup_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicebackup_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicebackup_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+idevicebackup_LDFLAGS = $(AM_LDFLAGS)
+idevicebackup_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 idevicebackup2_SOURCES = idevicebackup2.c
 idevicebackup2_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicebackup2_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicebackup2_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+idevicebackup2_LDFLAGS = $(AM_LDFLAGS)
+idevicebackup2_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 ideviceimagemounter_SOURCES = ideviceimagemounter.c
 ideviceimagemounter_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(libtatsu_CFLAGS)
-ideviceimagemounter_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS) $(libtatsu_LIBS)
-ideviceimagemounter_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceimagemounter_LDFLAGS = $(AM_LDFLAGS)
+ideviceimagemounter_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS) $(libtatsu_LIBS)
 idevicescreenshot_SOURCES = idevicescreenshot.c
 idevicescreenshot_CFLAGS = $(AM_CFLAGS)
 idevicescreenshot_LDFLAGS = $(AM_LDFLAGS)
@@ -705,48 +727,49 @@ idevicedate_LDFLAGS = $(AM_LDFLAGS)
 idevicedate_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 ideviceprovision_SOURCES = ideviceprovision.c
 ideviceprovision_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-ideviceprovision_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-ideviceprovision_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceprovision_LDFLAGS = $(AM_LDFLAGS)
+ideviceprovision_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 idevicedebugserverproxy_SOURCES = idevicedebugserverproxy.c
 idevicedebugserverproxy_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicedebugserverproxy_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicedebugserverproxy_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+idevicedebugserverproxy_LDFLAGS = $(AM_LDFLAGS)
+idevicedebugserverproxy_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 idevicediagnostics_SOURCES = idevicediagnostics.c
 idevicediagnostics_CFLAGS = $(AM_CFLAGS)
 idevicediagnostics_LDFLAGS = $(AM_LDFLAGS)
 idevicediagnostics_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 idevicedebug_SOURCES = idevicedebug.c
 idevicedebug_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicedebug_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicedebug_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la
+idevicedebug_LDFLAGS = $(AM_LDFLAGS)
+idevicedebug_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la $(limd_glue_LIBS)
 idevicedevmodectl_SOURCES = idevicedevmodectl.c
 idevicedevmodectl_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicedevmodectl_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicedevmodectl_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la
+idevicedevmodectl_LDFLAGS = $(AM_LDFLAGS)
+idevicedevmodectl_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(top_builddir)/common/libinternalcommon.la $(limd_glue_LIBS)
 idevicenotificationproxy_SOURCES = idevicenotificationproxy.c
 idevicenotificationproxy_CFLAGS = $(AM_CFLAGS)
 idevicenotificationproxy_LDFLAGS = $(AM_LDFLAGS)
 idevicenotificationproxy_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 idevicecrashreport_SOURCES = idevicecrashreport.c
 idevicecrashreport_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS)
-idevicecrashreport_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS)
-idevicecrashreport_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+idevicecrashreport_LDFLAGS = $(AM_LDFLAGS)
+idevicecrashreport_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
 idevicesetlocation_SOURCES = idevicesetlocation.c
 idevicesetlocation_CFLAGS = $(AM_CFLAGS)
 idevicesetlocation_LDFLAGS = $(AM_LDFLAGS)
 idevicesetlocation_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
 ideviceinstaller_SOURCES = ideviceinstaller.c
 ideviceinstaller_CFLAGS = $(AM_CFLAGS) $(libzip_CFLAGS)
-ideviceinstaller_LDFLAGS = $(AM_LDFLAGS) $(libzip_LIBS)
-ideviceinstaller_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceinstaller_LDFLAGS = $(AM_LDFLAGS)
+ideviceinstaller_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(libzip_LIBS)
 afcclient_SOURCES = afcclient.c
-afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(am__append_1)
-afcclient_LDFLAGS = $(AM_LDFLAGS) $(limd_glue_LIBS) $(am__append_2)
-afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(limd_glue_LIBS)
+afcclient_CFLAGS = $(AM_CFLAGS) $(limd_glue_CFLAGS) $(am__append_3)
+afcclient_LDFLAGS = $(AM_LDFLAGS)
+afcclient_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la \
+	$(limd_glue_LIBS) $(am__append_4)
 ideviceappleid_SOURCES = ideviceappleid.c
 ideviceappleid_CFLAGS = $(AM_CFLAGS) $(libplist_CFLAGS) $(libcurl_CFLAGS)
-ideviceappleid_LDFLAGS = $(AM_LDFLAGS) $(libplist_LIBS) $(libcurl_LIBS)
-ideviceappleid_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la
+ideviceappleid_LDFLAGS = $(AM_LDFLAGS)
+ideviceappleid_LDADD = $(top_builddir)/src/libimobiledevice-1.0.la $(libplist_LIBS) $(libcurl_LIBS)
 zsign_SOURCES = $(top_srcdir)/3rd_party/zsign/src/zsign.cpp
 zsign_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/3rd_party/zsign/src -I$(top_srcdir)/3rd_party/zsign/src/common -I$(top_srcdir)/3rd_party/zsign/src/third-party/zlib -I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip $(ssl_lib_CFLAGS)
 zsign_CXXFLAGS = -std=c++11 -O2 -Wno-unused-result -DZSIGN_VERSION=1.1.3

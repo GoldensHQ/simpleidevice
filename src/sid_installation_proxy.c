@@ -15,7 +15,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include <zip.h>
+/* Vendored minizip (already compiled into libzsign) instead of system libzip:
+ * the engine must not depend on any library the build does not produce. */
+#include "../3rd_party/zsign/src/third-party/minizip/unzip.h"
 
 #define SID_STAGING_DIR "PublicStaging"
 
@@ -434,75 +436,106 @@ static sid_error_t sid_stage_directory(sid_afc_t *afc, const char *package_path,
 }
 
 /* Reads one archive entry whole. Returns 0 on success. */
-static int sid_zip_entry(zip_t *archive, const char *name, char **out, size_t *size)
+static int sid_zip_entry(unzFile archive, const char *name, char **out, size_t *size)
 {
-	struct zip_stat status;
-	struct zip_file *file;
-	zip_int64_t read;
+	unz_file_info status;
 	char *buffer;
+	size_t total = 0;
 
 	*out = NULL;
 	*size = 0;
-	zip_stat_init(&status);
-	if (zip_stat(archive, name, 0, &status) != 0 || status.size == 0) {
+	if (unzLocateFile(archive, name, 1) != UNZ_OK) {
 		return -1;
 	}
-	file = zip_fopen(archive, name, 0);
-	if (!file) {
+	if (unzGetCurrentFileInfo(archive, &status, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK ||
+	    status.uncompressed_size == 0) {
 		return -1;
 	}
-	buffer = (char *)malloc((size_t)status.size);
+	if (unzOpenCurrentFile(archive) != UNZ_OK) {
+		return -1;
+	}
+	buffer = (char *)malloc((size_t)status.uncompressed_size);
 	if (!buffer) {
-		zip_fclose(file);
+		unzCloseCurrentFile(archive);
 		return -1;
 	}
-	read = zip_fread(file, buffer, status.size);
-	zip_fclose(file);
-	if (read < 0 || (zip_uint64_t)read != status.size) {
+	while (total < (size_t)status.uncompressed_size) {
+		int read = unzReadCurrentFile(archive, buffer + total,
+		                              (unsigned)((size_t)status.uncompressed_size - total));
+		if (read <= 0) {
+			free(buffer);
+			unzCloseCurrentFile(archive);
+			return -1;
+		}
+		total += (size_t)read;
+	}
+	if (unzCloseCurrentFile(archive) != UNZ_OK) {
 		free(buffer);
 		return -1;
 	}
 	*out = buffer;
-	*size = (size_t)status.size;
+	*size = total;
 	return 0;
 }
 
 /* Finds the "Payload/<name>.app/Info.plist" entry. Caller frees. */
-static char *sid_zip_app_info(zip_t *archive)
+static char *sid_zip_app_info(unzFile archive)
 {
-	zip_int64_t count = zip_get_num_entries(archive, 0);
-	zip_int64_t index;
+	unz_global_info global;
+	char *found = NULL;
+	uLong index;
 
-	for (index = 0; index < count; index++) {
-		const char *name = zip_get_name(archive, index, 0);
+	if (unzGetGlobalInfo(archive, &global) != UNZ_OK ||
+	    unzGoToFirstFile(archive) != UNZ_OK) {
+		return NULL;
+	}
+
+	for (index = 0; index < global.number_entry; index++) {
+		unz_file_info status;
+		char *name;
 		const char *rest;
 
-		if (!name || strncmp(name, "Payload/", 8) != 0) {
-			continue;
+		if (unzGetCurrentFileInfo(archive, &status, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK) {
+			break;
 		}
-		rest = name + 8;
-		if (!sid_has_suffix_ci(rest, ".app/Info.plist")) {
-			continue;
+		name = (char *)malloc((size_t)status.size_filename + 1);
+		if (!name) {
+			break;
 		}
-		/* The app bundle itself must sit directly inside Payload/. */
-		{
-			const char *slash = strchr(rest, '/');
-			size_t expected = strlen(rest) - strlen(".app/Info.plist") + 4;
+		if (unzGetCurrentFileInfo(archive, &status, name, (uLong)status.size_filename + 1,
+		                          NULL, 0, NULL, 0) != UNZ_OK) {
+			free(name);
+			break;
+		}
+		name[status.size_filename] = '\0';
 
-			if (!slash || (size_t)(slash - rest) != expected) {
-				continue;
+		rest = name;
+		if (strncmp(rest, "Payload/", 8) == 0) {
+			rest += 8;
+			if (sid_has_suffix_ci(rest, ".app/Info.plist")) {
+				const char *slash = strchr(rest, '/');
+				size_t expected = strlen(rest) - strlen(".app/Info.plist") + 4;
+
+				/* The app bundle itself must sit directly inside Payload/. */
+				if (slash && (size_t)(slash - rest) == expected) {
+					found = name;
+					break;
+				}
 			}
 		}
-		return strdup(name);
+		free(name);
+
+		if (index + 1 < global.number_entry && unzGoToNextFile(archive) != UNZ_OK) {
+			break;
+		}
 	}
-	return NULL;
+	return found;
 }
 
 static sid_error_t sid_stage_ipa(sid_afc_t *afc, const char *package_path,
                                  char **remote_out, plist_t options)
 {
-	zip_t *archive;
-	int error_code = 0;
+	unzFile archive;
 	char *info_entry = NULL;
 	char *info_bytes = NULL;
 	size_t info_size = 0;
@@ -516,10 +549,10 @@ static sid_error_t sid_stage_ipa(sid_afc_t *afc, const char *package_path,
 	plist_t info = NULL;
 	sid_error_t result = SID_E_SUCCESS;
 
-	archive = zip_open(package_path, 0, &error_code);
+	archive = unzOpen(package_path);
 	if (!archive) {
-		return sid_fail(SID_E_INVALID_CONF, "could not open %s as a zip archive (%d)",
-		                package_path, error_code);
+		return sid_fail(SID_E_INVALID_CONF, "could not open %s as a zip archive",
+		                package_path);
 	}
 
 	info_entry = sid_zip_app_info(archive);
@@ -590,7 +623,7 @@ done:
 	if (info) {
 		plist_free(info);
 	}
-	zip_close(archive);
+	unzClose(archive);
 	return result;
 }
 

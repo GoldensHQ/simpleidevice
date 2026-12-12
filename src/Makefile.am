@@ -9,9 +9,7 @@ AM_CPPFLAGS = \
 	$(ssl_lib_CFLAGS) \
 	$(libplist_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
-	$(libzip_CFLAGS) \
 	$(libcurl_CFLAGS) \
-	-I$(top_srcdir)/3rd_party/zsign/src/third-party/minizip \
 	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
@@ -21,7 +19,6 @@ AM_CFLAGS = \
 	$(PTHREAD_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libplist_CFLAGS) \
-	$(libzip_CFLAGS) \
 	$(libcurl_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
@@ -30,7 +27,6 @@ AM_LDFLAGS = \
 	$(PTHREAD_LIBS) \
 	$(libusbmuxd_LIBS) \
 	$(libplist_LIBS) \
-	$(libzip_LIBS) \
 	$(libcurl_LIBS) \
 	$(limd_glue_LIBS)
 

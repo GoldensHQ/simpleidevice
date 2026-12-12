@@ -701,8 +701,12 @@ readline_LIBS
 readline_CFLAGS
 libcurl_LIBS
 libcurl_CFLAGS
+HAVE_LIBZIP_FALSE
+HAVE_LIBZIP_TRUE
 libzip_LIBS
 libzip_CFLAGS
+HAVE_TATSU_FALSE
+HAVE_TATSU_TRUE
 libtatsu_LIBS
 libtatsu_CFLAGS
 limd_glue_LIBS
@@ -4141,8 +4145,8 @@ printf %s "checking how to create a ustar tar archive... " >&6; }
           ($_am_tar --version) 2>&1 | grep -i busybox >/dev/null || break
         fi
       done
-      am__tar="$_am_tar --format=ustar -chf - "'"$$tardir"'
-      am__tar_="$_am_tar --format=ustar -chf - "'"$tardir"'
+      am__tar="$_am_tar --format=ustar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -chf - "'"$$tardir"'
+      am__tar_="$_am_tar --format=ustar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -chf - "'"$tardir"'
       am__untar="$_am_tar -xf -"
       ;;
     plaintar)
@@ -19229,14 +19233,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libusbmuxd_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION" 2>&1`
+                libusbmuxd_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION" 2>&1`
         else
-	        libusbmuxd_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION" 2>&1`
+                libusbmuxd_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libusbmuxd_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libusbmuxd_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION) were not met:
+        as_fn_error $? "Package requirements (libusbmuxd-2.0 >= $LIBUSBMUXD_VERSION) were not met:
 
 $libusbmuxd_PKG_ERRORS
 
@@ -19249,9 +19253,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -19259,11 +19263,11 @@ Alternatively, you may set the environment variables libusbmuxd_CFLAGS
 and libusbmuxd_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libusbmuxd_CFLAGS=$pkg_cv_libusbmuxd_CFLAGS
-	libusbmuxd_LIBS=$pkg_cv_libusbmuxd_LIBS
+        libusbmuxd_CFLAGS=$pkg_cv_libusbmuxd_CFLAGS
+        libusbmuxd_LIBS=$pkg_cv_libusbmuxd_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -19320,14 +19324,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libplist_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libplist-2.0 >= $LIBPLIST_VERSION" 2>&1`
+                libplist_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libplist-2.0 >= $LIBPLIST_VERSION" 2>&1`
         else
-	        libplist_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libplist-2.0 >= $LIBPLIST_VERSION" 2>&1`
+                libplist_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libplist-2.0 >= $LIBPLIST_VERSION" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libplist_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libplist_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libplist-2.0 >= $LIBPLIST_VERSION) were not met:
+        as_fn_error $? "Package requirements (libplist-2.0 >= $LIBPLIST_VERSION) were not met:
 
 $libplist_PKG_ERRORS
 
@@ -19340,9 +19344,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -19350,11 +19354,11 @@ Alternatively, you may set the environment variables libplist_CFLAGS
 and libplist_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libplist_CFLAGS=$pkg_cv_libplist_CFLAGS
-	libplist_LIBS=$pkg_cv_libplist_LIBS
+        libplist_CFLAGS=$pkg_cv_libplist_CFLAGS
+        libplist_LIBS=$pkg_cv_libplist_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -19411,14 +19415,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        limd_glue_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION" 2>&1`
+                limd_glue_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION" 2>&1`
         else
-	        limd_glue_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION" 2>&1`
+                limd_glue_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$limd_glue_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$limd_glue_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION) were not met:
+        as_fn_error $? "Package requirements (libimobiledevice-glue-1.0 >= $LIMD_GLUE_VERSION) were not met:
 
 $limd_glue_PKG_ERRORS
 
@@ -19431,9 +19435,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -19441,11 +19445,11 @@ Alternatively, you may set the environment variables limd_glue_CFLAGS
 and limd_glue_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	limd_glue_CFLAGS=$pkg_cv_limd_glue_CFLAGS
-	limd_glue_LIBS=$pkg_cv_limd_glue_LIBS
+        limd_glue_CFLAGS=$pkg_cv_limd_glue_CFLAGS
+        limd_glue_LIBS=$pkg_cv_limd_glue_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -19502,14 +19506,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libtatsu_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libtatsu-1.0 >= $LIBTATSU_VERSION" 2>&1`
+                libtatsu_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libtatsu-1.0 >= $LIBTATSU_VERSION" 2>&1`
         else
-	        libtatsu_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libtatsu-1.0 >= $LIBTATSU_VERSION" 2>&1`
+                libtatsu_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libtatsu-1.0 >= $LIBTATSU_VERSION" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libtatsu_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libtatsu_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libtatsu-1.0 >= $LIBTATSU_VERSION) were not met:
+        as_fn_error $? "Package requirements (libtatsu-1.0 >= $LIBTATSU_VERSION) were not met:
 
 $libtatsu_PKG_ERRORS
 
@@ -19522,9 +19526,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -19532,15 +19536,29 @@ Alternatively, you may set the environment variables libtatsu_CFLAGS
 and libtatsu_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libtatsu_CFLAGS=$pkg_cv_libtatsu_CFLAGS
-	libtatsu_LIBS=$pkg_cv_libtatsu_LIBS
+        libtatsu_CFLAGS=$pkg_cv_libtatsu_CFLAGS
+        libtatsu_LIBS=$pkg_cv_libtatsu_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
 fi
+# The build scripts satisfy this probe with a stub .pc (the engine never links
+# tatsu); only ideviceimagemounter needs a real library, so it is built only
+# when the module actually carries link flags.
+ if test -n "$libtatsu_LIBS"; then
+  HAVE_TATSU_TRUE=
+  HAVE_TATSU_FALSE='#'
+else
+  HAVE_TATSU_TRUE='#'
+  HAVE_TATSU_FALSE=
+fi
+
+# libzip is optional: it is used only by the ideviceinstaller tool. The engine
+# itself reads IPA archives with the minizip copy bundled in 3rd_party/zsign,
+# so a build of the shipped library needs no system libzip at all.
 
 pkg_failed=no
 { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libzip >= 0.10" >&5
@@ -19593,45 +19611,33 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libzip_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libzip >= 0.10" 2>&1`
+                libzip_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libzip >= 0.10" 2>&1`
         else
-	        libzip_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libzip >= 0.10" 2>&1`
+                libzip_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libzip >= 0.10" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libzip_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libzip_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libzip >= 0.10) were not met:
-
-$libzip_PKG_ERRORS
-
-Consider adjusting the PKG_CONFIG_PATH environment variable if you
-installed software in a non-standard prefix.
-
-Alternatively, you may set the environment variables libzip_CFLAGS
-and libzip_LIBS to avoid the need to call pkg-config.
-See the pkg-config man page for more details." "$LINENO" 5
+        have_libzip=no
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
-printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
-is in your PATH or set the PKG_CONFIG environment variable to the full
-path to pkg-config.
-
-Alternatively, you may set the environment variables libzip_CFLAGS
-and libzip_LIBS to avoid the need to call pkg-config.
-See the pkg-config man page for more details.
-
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
-See 'config.log' for more details" "$LINENO" 5; }
+        have_libzip=no
 else
-	libzip_CFLAGS=$pkg_cv_libzip_CFLAGS
-	libzip_LIBS=$pkg_cv_libzip_LIBS
+        libzip_CFLAGS=$pkg_cv_libzip_CFLAGS
+        libzip_LIBS=$pkg_cv_libzip_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
-
+        have_libzip=yes
 fi
+ if test "x$have_libzip" = "xyes"; then
+  HAVE_LIBZIP_TRUE=
+  HAVE_LIBZIP_FALSE='#'
+else
+  HAVE_LIBZIP_TRUE='#'
+  HAVE_LIBZIP_FALSE=
+fi
+
 # Apple ID / anisette HTTP (and V3 provisioning over WebSocket).
 
 pkg_failed=no
@@ -19685,14 +19691,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libcurl_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
+                libcurl_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
         else
-	        libcurl_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
+                libcurl_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libcurl >= 7.86" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libcurl_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libcurl_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements (libcurl >= 7.86) were not met:
+        as_fn_error $? "Package requirements (libcurl >= 7.86) were not met:
 
 $libcurl_PKG_ERRORS
 
@@ -19705,9 +19711,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -19715,11 +19721,11 @@ Alternatively, you may set the environment variables libcurl_CFLAGS
 and libcurl_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libcurl_CFLAGS=$pkg_cv_libcurl_CFLAGS
-	libcurl_LIBS=$pkg_cv_libcurl_LIBS
+        libcurl_CFLAGS=$pkg_cv_libcurl_CFLAGS
+        libcurl_LIBS=$pkg_cv_libcurl_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -19787,24 +19793,24 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        readline_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "readline >= 1.0" 2>&1`
+                readline_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "readline >= 1.0" 2>&1`
         else
-	        readline_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "readline >= 1.0" 2>&1`
+                readline_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "readline >= 1.0" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$readline_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$readline_PKG_ERRORS" >&5
 
-	have_readline=no
+        have_readline=no
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	have_readline=no
+        have_readline=no
 else
-	readline_CFLAGS=$pkg_cv_readline_CFLAGS
-	readline_LIBS=$pkg_cv_readline_LIBS
+        readline_CFLAGS=$pkg_cv_readline_CFLAGS
+        readline_LIBS=$pkg_cv_readline_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
-	have_readline=yes
+        have_readline=yes
 fi
   if test "x$have_readline" = "xyes"; then
 
@@ -23097,24 +23103,24 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        openssl_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_openssl" 2>&1`
+                openssl_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_openssl" 2>&1`
         else
-	        openssl_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_openssl" 2>&1`
+                openssl_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_openssl" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$openssl_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$openssl_PKG_ERRORS" >&5
 
-	have_openssl=no
+        have_openssl=no
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	have_openssl=no
+        have_openssl=no
 else
-	openssl_CFLAGS=$pkg_cv_openssl_CFLAGS
-	openssl_LIBS=$pkg_cv_openssl_LIBS
+        openssl_CFLAGS=$pkg_cv_openssl_CFLAGS
+        openssl_LIBS=$pkg_cv_openssl_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
-	have_openssl=yes
+        have_openssl=yes
 fi
     if test "x$have_openssl" != "xyes"; then
       as_fn_error $? "OpenSSL support explicitly requested but OpenSSL could not be found" "$LINENO" 5
@@ -23228,14 +23234,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libgnutls_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_gnutls" 2>&1`
+                libgnutls_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_gnutls" 2>&1`
         else
-	        libgnutls_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_gnutls" 2>&1`
+                libgnutls_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_gnutls" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libgnutls_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libgnutls_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements ($pkg_req_gnutls) were not met:
+        as_fn_error $? "Package requirements ($pkg_req_gnutls) were not met:
 
 $libgnutls_PKG_ERRORS
 
@@ -23248,9 +23254,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -23258,11 +23264,11 @@ Alternatively, you may set the environment variables libgnutls_CFLAGS
 and libgnutls_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libgnutls_CFLAGS=$pkg_cv_libgnutls_CFLAGS
-	libgnutls_LIBS=$pkg_cv_libgnutls_LIBS
+        libgnutls_CFLAGS=$pkg_cv_libgnutls_CFLAGS
+        libgnutls_LIBS=$pkg_cv_libgnutls_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -23378,14 +23384,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-	        libtasn1_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_libtasn1" 2>&1`
+                libtasn1_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "$pkg_req_libtasn1" 2>&1`
         else
-	        libtasn1_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_libtasn1" 2>&1`
+                libtasn1_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "$pkg_req_libtasn1" 2>&1`
         fi
-	# Put the nasty error message in config.log where it belongs
-	echo "$libtasn1_PKG_ERRORS" >&5
+        # Put the nasty error message in config.log where it belongs
+        echo "$libtasn1_PKG_ERRORS" >&5
 
-	as_fn_error $? "Package requirements ($pkg_req_libtasn1) were not met:
+        as_fn_error $? "Package requirements ($pkg_req_libtasn1) were not met:
 
 $libtasn1_PKG_ERRORS
 
@@ -23398,9 +23404,9 @@ See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf '%s\n' "no" >&6; }
-	{ { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+        { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf '%s\n' "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
+as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -23408,11 +23414,11 @@ Alternatively, you may set the environment variables libtasn1_CFLAGS
 and libtasn1_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get pkg-config, see <http://pkg-config.freedesktop.org/>.
+To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-	libtasn1_CFLAGS=$pkg_cv_libtasn1_CFLAGS
-	libtasn1_LIBS=$pkg_cv_libtasn1_LIBS
+        libtasn1_CFLAGS=$pkg_cv_libtasn1_CFLAGS
+        libtasn1_LIBS=$pkg_cv_libtasn1_LIBS
         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
 
@@ -23842,6 +23848,14 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${am__fastdepCXX_TRUE}" && test -z "${am__fastdepCXX_FALSE}"; then
   as_fn_error $? "conditional \"am__fastdepCXX\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_TATSU_TRUE}" && test -z "${HAVE_TATSU_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_TATSU\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_LIBZIP_TRUE}" && test -z "${HAVE_LIBZIP_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_LIBZIP\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_READLINE_TRUE}" && test -z "${HAVE_READLINE_FALSE}"; then
