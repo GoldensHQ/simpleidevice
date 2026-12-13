@@ -344,8 +344,28 @@ public:
 			Headers headers = base_headers(false);
 			for (const auto& pair : extra) headers.push_back(pair);
 			if (!http_.request("POST", endpoint, headers, plist_to_string(body),
-			                  &http_response, error))
+			                  &http_response, error)) {
+				/* Apple sometimes drops the connection (empty reply); retry. */
+				if (attempt < retries) {
+					unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+#ifdef _WIN32
+					Sleep(seconds * 1000);
+#else
+					sleep(seconds);
+#endif
+					continue;
+				}
 				return false;
+			}
+			if (http_response.body.empty() && attempt < retries) {
+				unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+#ifdef _WIN32
+				Sleep(seconds * 1000);
+#else
+				sleep(seconds);
+#endif
+				continue;
+			}
 			if ((http_response.status == 429 || http_response.status == 503) && attempt < retries) {
 				/* GrandSlam throttles repeated sign-in attempts; back off. */
 				unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
