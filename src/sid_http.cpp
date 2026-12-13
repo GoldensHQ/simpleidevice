@@ -188,6 +188,8 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	curl_easy_reset(curl_);
 	curl_easy_setopt(curl_, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl_, CURLOPT_FOLLOWLOCATION, 1L);
+	/* Apple's GrandSlam rejects HTTP/2; force HTTP/1.1. */
+	curl_easy_setopt(curl_, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
 	curl_easy_setopt(curl_, CURLOPT_TIMEOUT, timeout_);
 	curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, timeout_);
 	curl_easy_setopt(curl_, CURLOPT_WRITEFUNCTION, write_body);
