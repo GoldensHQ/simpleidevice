@@ -140,6 +140,9 @@ static CURLcode add_apple_root(CURL*, void* sslctx, void*) {
 	SSL_CTX* ctx = static_cast<SSL_CTX*>(sslctx);
 	add_apple_cert(ctx, kAppleRootCA);
 	add_apple_cert(ctx, kAppleRootCA_G3);
+	/* Apple's servers sometimes close the TLS connection without a close_notify;
+	 * treat that as a clean shutdown instead of failing the whole request. */
+	SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 	return CURLE_OK;
 }
 
