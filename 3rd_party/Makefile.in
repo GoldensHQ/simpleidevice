@@ -91,6 +91,10 @@ POST_UNINSTALL = :
 build_triplet = @build@
 host_triplet = @host@
 @HAVE_WIRELESS_PAIRING_TRUE@am__append_1 = ed25519 libsrp6a-sha512
+
+# zsign uses PathIsDirectoryA/PathFileExistsA (shlwapi),
+# SHCreateDirectoryExA/SHFileOperationA (shell32).
+@WIN32_TRUE@am__append_2 = -lshlwapi -lshell32
 subdir = 3rd_party
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/ac_pkg_cython.m4 \
@@ -141,7 +145,7 @@ am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
 am__v_lt_0 = --silent
 am__v_lt_1 = 
 am__DEPENDENCIES_1 =
-libzsign_la_DEPENDENCIES = $(am__DEPENDENCIES_1)
+libzsign_la_DEPENDENCIES = $(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
 am__v_P_0 = false
@@ -533,7 +537,7 @@ libzsign_la_SOURCES = \
 	zsign/src/third-party/zlib/uncompr.c \
 	zsign/src/third-party/zlib/zutil.c
 
-libzsign_la_LIBADD = $(ssl_lib_LIBS)
+libzsign_la_LIBADD = $(ssl_lib_LIBS) $(am__append_2)
 all: all-recursive
 
 .SUFFIXES:

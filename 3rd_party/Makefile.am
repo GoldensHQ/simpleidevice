@@ -53,3 +53,9 @@ libzsign_la_SOURCES = \
 
 libzsign_la_LIBADD = $(ssl_lib_LIBS)
 
+if WIN32
+# zsign uses PathIsDirectoryA/PathFileExistsA (shlwapi),
+# SHCreateDirectoryExA/SHFileOperationA (shell32).
+libzsign_la_LIBADD += -lshlwapi -lshell32
+endif
+
