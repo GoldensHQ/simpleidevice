@@ -17,6 +17,32 @@ c_connection = ctypes.c_int
 c_handle = ctypes.c_void_p
 c_plist = ctypes.c_void_p
 c_size = ctypes.c_size_t
+
+
+class AnisetteServer(ctypes.Structure):
+    """Mirror of ``sid_anisette_server_t``."""
+
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("address", ctypes.c_char_p),
+        ("kind", ctypes.c_int),
+    ]
+
+
+class TwoFactorRequest(ctypes.Structure):
+    """Mirror of ``sid_two_factor_request_t``."""
+
+    _fields_ = [
+        ("kind", ctypes.c_int),
+        ("details", c_plist),
+    ]
+
+
+#: (request, answer, answer_len, user) -> sid_error_t
+TWO_FACTOR_CB = ctypes.CFUNCTYPE(
+    c_error, ctypes.POINTER(TwoFactorRequest), ctypes.c_char_p, c_size,
+    ctypes.c_void_p,
+)
 c_uint8 = ctypes.c_uint8
 c_uint16 = ctypes.c_uint16
 c_uint32 = ctypes.c_uint32
@@ -424,6 +450,95 @@ def bind() -> None:
     lib.sid_keyring_delete.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
     lib.sid_keyring_free_string.restype = None
     lib.sid_keyring_free_string.argtypes = [c_handle]
+
+    # --- apple id / anisette ---------------------------------------------
+    lib.sid_anisette_fetch_servers.restype = c_error
+    lib.sid_anisette_fetch_servers.argtypes = [
+        ctypes.POINTER(ctypes.POINTER(AnisetteServer)), ctypes.POINTER(c_size),
+    ]
+    lib.sid_anisette_servers_free.restype = None
+    lib.sid_anisette_servers_free.argtypes = [ctypes.POINTER(AnisetteServer), c_size]
+
+    lib.sid_anisette_new.restype = c_error
+    lib.sid_anisette_new.argtypes = [ctypes.POINTER(c_handle)]
+    lib.sid_anisette_free.restype = None
+    lib.sid_anisette_free.argtypes = [c_handle]
+    lib.sid_anisette_set_urls.restype = c_error
+    lib.sid_anisette_set_urls.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_char_p), c_size,
+    ]
+    lib.sid_anisette_load_servers.restype = c_error
+    lib.sid_anisette_load_servers.argtypes = [c_handle]
+    lib.sid_anisette_set_state_path.restype = c_error
+    lib.sid_anisette_set_state_path.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_anisette_get_client_info.restype = c_error
+    lib.sid_anisette_get_client_info.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_anisette_get_headers.restype = c_error
+    lib.sid_anisette_get_headers.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_anisette_get_cpd.restype = c_error
+    lib.sid_anisette_get_cpd.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_anisette_resync.restype = c_error
+    lib.sid_anisette_resync.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_anisette_free_string.restype = None
+    lib.sid_anisette_free_string.argtypes = [ctypes.c_char_p]
+
+    lib.sid_apple_id_new.restype = c_error
+    lib.sid_apple_id_new.argtypes = [
+        ctypes.POINTER(c_handle), ctypes.c_char_p, c_handle, TWO_FACTOR_CB,
+        ctypes.c_void_p,
+    ]
+    lib.sid_apple_id_free.restype = None
+    lib.sid_apple_id_free.argtypes = [c_handle]
+    lib.sid_apple_id_login.restype = c_error
+    lib.sid_apple_id_login.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_apple_id_get_app_token.restype = c_error
+    lib.sid_apple_id_get_app_token.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_apple_id_get_spd.restype = c_error
+    lib.sid_apple_id_get_spd.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_apple_id_free_string.restype = None
+    lib.sid_apple_id_free_string.argtypes = [ctypes.c_char_p]
+
+    # --- developer portal --------------------------------------------------
+    lib.sid_developer_new.restype = c_error
+    lib.sid_developer_new.argtypes = [
+        ctypes.POINTER(c_handle), ctypes.c_char_p, ctypes.c_char_p, c_handle,
+    ]
+    lib.sid_developer_free.restype = None
+    lib.sid_developer_free.argtypes = [c_handle]
+    lib.sid_developer_new_from_apple_id.restype = c_error
+    lib.sid_developer_new_from_apple_id.argtypes = [
+        ctypes.POINTER(c_handle), c_handle,
+    ]
+    lib.sid_developer_list_teams.restype = c_error
+    lib.sid_developer_list_teams.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_developer_register_device.restype = c_error
+    lib.sid_developer_register_device.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.c_char_p,
+    ]
+    lib.sid_developer_create_certificate.restype = c_error
+    lib.sid_developer_create_certificate.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_developer_ensure_app_id.restype = c_error
+    lib.sid_developer_ensure_app_id.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_developer_download_profile.restype = c_error
+    lib.sid_developer_download_profile.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(c_size),
+    ]
+    lib.sid_developer_free_string.restype = None
+    lib.sid_developer_free_string.argtypes = [ctypes.c_char_p]
 
     # --- plist ------------------------------------------------------------
     pl.plist_free.restype = None
