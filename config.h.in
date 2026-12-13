@@ -136,6 +136,18 @@
    your system. */
 #undef PTHREAD_CREATE_JOINABLE
 
+/* Name of the compiled-in system keyring backend */
+#undef SID_KEYRING_BACKEND
+
+/* Use macOS Keychain for the keyring */
+#undef SID_KEYRING_KEYCHAIN
+
+/* Use libsecret for the keyring */
+#undef SID_KEYRING_LIBSECRET
+
+/* Use Windows Credential Manager */
+#undef SID_KEYRING_WINCRED
+
 /* Full git commit hash of this build */
 #undef SIMPLEIDEVICE_GIT_COMMIT
 

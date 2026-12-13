@@ -36,6 +36,7 @@ _LAZY_SUBMODULES = (
     "usbmux",
     "afc",
     "backup2",
+    "keyring",
     "services",
     "lockdown",
     "ca",

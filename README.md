@@ -269,6 +269,38 @@ https://github.com/SideStore/anisette-servers, or
 provisioning identity is cached at `~/.simpleidevice/anisette_state.json`
 (override with `sid_anisette_set_state_path()`).
 
+GrandSlam (`gsa.apple.com`, with `gsd.apple.com` as a fallback) is used for the
+Apple ID endpoints; set `SID_GSA_HOST` to pin one host explicitly.  Both
+`Apple Root CA` and `Apple Root CA - G3` are trusted for these requests.  If
+V3 provisioning cannot reach Apple's MidService in time, the provider falls
+back to the servers' V1 `/` endpoint, which returns machine headers directly.
+
+### System keyring (optional)
+
+When built with keyring support (auto-detected: libsecret on Linux/BSD, the
+Keychain on macOS, Credential Manager on Windows; disable with
+`--without-keyring`), secrets can be stored in the OS keyring.  Check
+`sid_keyring_available()` / `sid_keyring_backend()` at runtime — with no backend
+the API is still exported but returns `SID_E_NOT_SUPPORTED`.
+
+```c
+#include <simpleidevice/keyring.h>
+
+if (sid_keyring_available())
+    sid_keyring_set("simpleidevice.appleid", "me@icloud.com", "app-password");
+```
+
+```python
+from simpleidevice import keyring
+
+keyring.set_secret("me@icloud.com", "app-password")
+password = keyring.get_secret("me@icloud.com")
+```
+
+The `ideviceappleid` tool uses `--keyring` to read a stored password,
+`--save-password` to store one after a successful sign-in, and `--forget` to
+delete it.
+
 ### Utilities
 
 The library bundles the following command-line utilities in the tools directory:

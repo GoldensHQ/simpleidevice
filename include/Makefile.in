@@ -317,6 +317,7 @@ htmldir = @htmldir@
 includedir = @includedir@
 infodir = @infodir@
 install_sh = @install_sh@
+keyring_backend = @keyring_backend@
 libcurl_CFLAGS = @libcurl_CFLAGS@
 libcurl_LIBS = @libcurl_LIBS@
 libdir = @libdir@
@@ -326,6 +327,8 @@ libgnutls_CFLAGS = @libgnutls_CFLAGS@
 libgnutls_LIBS = @libgnutls_LIBS@
 libplist_CFLAGS = @libplist_CFLAGS@
 libplist_LIBS = @libplist_LIBS@
+libsecret_CFLAGS = @libsecret_CFLAGS@
+libsecret_LIBS = @libsecret_LIBS@
 libtasn1_CFLAGS = @libtasn1_CFLAGS@
 libtasn1_LIBS = @libtasn1_LIBS@
 libtatsu_CFLAGS = @libtatsu_CFLAGS@
@@ -411,6 +414,7 @@ nobase_include_HEADERS = \
 	simpleidevice/backup2.h \
 	simpleidevice/mobileconfig.h \
 	simpleidevice/apple_id.h \
+	simpleidevice/keyring.h \
 	simpleidevice/developer.h \
 	simpleidevice/zsign.h \
 	simpleidevice/simpleidevice.h

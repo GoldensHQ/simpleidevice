@@ -685,6 +685,13 @@ PYTHON_VERSION
 PYTHON
 CYTHON_LIB
 CYTHON
+keyring_backend
+HAVE_KEYRING_LIBSECRET_FALSE
+HAVE_KEYRING_LIBSECRET_TRUE
+HAVE_KEYRING_FALSE
+HAVE_KEYRING_TRUE
+libsecret_LIBS
+libsecret_CFLAGS
 DARWIN_FALSE
 DARWIN_TRUE
 WIN32_FALSE
@@ -869,6 +876,7 @@ with_gnu_ld
 with_sysroot
 enable_libtool_lock
 with_readline
+with_keyring
 with_cython
 with_python_sys_prefix
 with_python_prefix
@@ -912,6 +920,8 @@ libcurl_LIBS
 readline_CFLAGS
 readline_LIBS
 CPP
+libsecret_CFLAGS
+libsecret_LIBS
 PYTHON
 PYTHON_VERSION
 openssl_CFLAGS
@@ -1584,6 +1594,8 @@ Optional Packages:
                           compiler's sysroot if not specified).
   --without-readline      build without support for libreadline (default is
                           yes)
+  --without-keyring       build without system keyring support (default:
+                          auto-detect)
   --without-cython        build Python bindings using Cython (default is yes)
   --with-python-sys-prefix
                           use Python's sys.prefix and sys.exec_prefix values
@@ -1640,6 +1652,10 @@ Some influential environment variables:
   readline_LIBS
               linker flags for readline, overriding pkg-config
   CPP         C preprocessor
+  libsecret_CFLAGS
+              C compiler flags for libsecret, overriding pkg-config
+  libsecret_LIBS
+              linker flags for libsecret, overriding pkg-config
   PYTHON      the Python interpreter
   PYTHON_VERSION
               The installed Python version to use, for example '2.3'. This
@@ -21649,6 +21665,145 @@ else
 fi
 
 
+# Optional system keyring backend for secrets (libsecret / Keychain / WinCred).
+
+# Check whether --with-keyring was given.
+if test ${with_keyring+y}
+then :
+  withval=$with_keyring;
+else case e in #(
+  e) with_keyring=auto ;;
+esac
+fi
+
+have_keyring=no
+keyring_backend=none
+if test "x$with_keyring" != "xno"; then
+  case ${host_os} in
+    darwin*)
+      ac_fn_c_check_header_compile "$LINENO" "Security/Security.h" "ac_cv_header_Security_Security_h" "$ac_includes_default"
+if test "x$ac_cv_header_Security_Security_h" = xyes
+then :
+  have_keyring=yes; keyring_backend=keychain
+fi
+
+      ;;
+    *mingw*|*cygwin*)
+      have_keyring=yes
+      keyring_backend=wincred
+      ;;
+    *)
+
+pkg_failed=no
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libsecret-1 >= 0.18" >&5
+printf %s "checking for libsecret-1 >= 0.18... " >&6; }
+
+if test -n "$libsecret_CFLAGS"; then
+    pkg_cv_libsecret_CFLAGS="$libsecret_CFLAGS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"libsecret-1 >= 0.18\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "libsecret-1 >= 0.18") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_libsecret_CFLAGS=`$PKG_CONFIG --cflags "libsecret-1 >= 0.18" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+if test -n "$libsecret_LIBS"; then
+    pkg_cv_libsecret_LIBS="$libsecret_LIBS"
+ elif test -n "$PKG_CONFIG"; then
+    if test -n "$PKG_CONFIG" && \
+    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"libsecret-1 >= 0.18\""; } >&5
+  ($PKG_CONFIG --exists --print-errors "libsecret-1 >= 0.18") 2>&5
+  ac_status=$?
+  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; then
+  pkg_cv_libsecret_LIBS=`$PKG_CONFIG --libs "libsecret-1 >= 0.18" 2>/dev/null`
+		      test "x$?" != "x0" && pkg_failed=yes
+else
+  pkg_failed=yes
+fi
+ else
+    pkg_failed=untried
+fi
+
+
+
+if test $pkg_failed = yes; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+
+if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
+        _pkg_short_errors_supported=yes
+else
+        _pkg_short_errors_supported=no
+fi
+        if test $_pkg_short_errors_supported = yes; then
+                libsecret_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libsecret-1 >= 0.18" 2>&1`
+        else
+                libsecret_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libsecret-1 >= 0.18" 2>&1`
+        fi
+        # Put the nasty error message in config.log where it belongs
+        echo "$libsecret_PKG_ERRORS" >&5
+
+        have_keyring=no
+elif test $pkg_failed = untried; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+        have_keyring=no
+else
+        libsecret_CFLAGS=$pkg_cv_libsecret_CFLAGS
+        libsecret_LIBS=$pkg_cv_libsecret_LIBS
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+        have_keyring=yes; keyring_backend=libsecret
+fi
+      ;;
+  esac
+fi
+if test "x$with_keyring" = "xyes" && test "x$have_keyring" = "xno"; then
+  as_fn_error $? "system keyring support requested but no backend was found" "$LINENO" 5
+fi
+if test "x$have_keyring" = "xyes"; then
+
+printf '%s\n' "#define SID_KEYRING_BACKEND \"$keyring_backend\"" >>confdefs.h
+
+  case "$keyring_backend" in
+    libsecret)
+printf '%s\n' "#define SID_KEYRING_LIBSECRET 1" >>confdefs.h
+ ;;
+    keychain)
+printf '%s\n' "#define SID_KEYRING_KEYCHAIN 1" >>confdefs.h
+ ;;
+    wincred)
+printf '%s\n' "#define SID_KEYRING_WINCRED 1" >>confdefs.h
+ ;;
+  esac
+fi
+ if test "x$have_keyring" = "xyes"; then
+  HAVE_KEYRING_TRUE=
+  HAVE_KEYRING_FALSE='#'
+else
+  HAVE_KEYRING_TRUE='#'
+  HAVE_KEYRING_FALSE=
+fi
+
+ if test "x$keyring_backend" = "xlibsecret"; then
+  HAVE_KEYRING_LIBSECRET_TRUE=
+  HAVE_KEYRING_LIBSECRET_FALSE='#'
+else
+  HAVE_KEYRING_LIBSECRET_TRUE='#'
+  HAVE_KEYRING_LIBSECRET_FALSE=
+fi
+
+
+
 ac_fn_c_check_member "$LINENO" "struct dirent" "d_type" "ac_cv_member_struct_dirent_d_type" "#include <dirent.h>
 "
 if test "x$ac_cv_member_struct_dirent_d_type" = xyes
@@ -23869,6 +24024,14 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${DARWIN_TRUE}" && test -z "${DARWIN_FALSE}"; then
   as_fn_error $? "conditional \"DARWIN\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_KEYRING_TRUE}" && test -z "${HAVE_KEYRING_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_KEYRING\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_KEYRING_LIBSECRET_TRUE}" && test -z "${HAVE_KEYRING_LIBSECRET_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_KEYRING_LIBSECRET\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_CYTHON_TRUE}" && test -z "${HAVE_CYTHON_FALSE}"; then

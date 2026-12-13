@@ -17,6 +17,9 @@
 #include <plist/plist.h>
 
 #include <simpleidevice/apple_id.h>
+#include <simpleidevice/keyring.h>
+
+#define SID_KEYRING_SERVICE "simpleidevice.appleid"
 
 static void usage(const char *name)
 {
@@ -26,6 +29,9 @@ static void usage(const char *name)
 	       "  --apple-id ID               Apple ID to sign in with\n"
 	       "  --password PASSWORD         password (visible in the process list!)\n"
 	       "  --password-stdin            read the password from stdin\n"
+	       "  --keyring                   read the password from the system keyring\n"
+	       "  --save-password             store the password in the system keyring\n"
+	       "  --forget                    delete the stored password and exit\n"
 	       "  --app APP                   request an app token (default: none)\n"
 	       "  --state PATH                anisette provisioning state file\n"
 	       "  --help                      show this help\n", name);
@@ -148,6 +154,9 @@ int main(int argc, char **argv)
 	const char *app = NULL;
 	const char *state_path = NULL;
 	int password_stdin = 0;
+	int use_keyring = 0;
+	int save_password = 0;
+	int forget = 0;
 	int list_servers = 0;
 	int check = 0;
 
@@ -156,6 +165,9 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--list-servers")) list_servers = 1;
 		else if (!strcmp(argv[i], "--check-anisette")) check = 1;
 		else if (!strcmp(argv[i], "--password-stdin")) password_stdin = 1;
+		else if (!strcmp(argv[i], "--keyring")) use_keyring = 1;
+		else if (!strcmp(argv[i], "--save-password")) save_password = 1;
+		else if (!strcmp(argv[i], "--forget")) forget = 1;
 		else if (!strcmp(argv[i], "--apple-id") && i + 1 < argc) apple_id = argv[++i];
 		else if (!strcmp(argv[i], "--password") && i + 1 < argc) password = argv[++i];
 		else if (!strcmp(argv[i], "--app") && i + 1 < argc) app = argv[++i];
@@ -175,14 +187,47 @@ int main(int argc, char **argv)
 		check_anisette(state_path);
 		return 0;
 	}
-	if (!apple_id || (!password && !password_stdin)) {
-		fprintf(stderr, "ERROR: --apple-id and a password are required.\n");
+	if (!apple_id) {
+		fprintf(stderr, "ERROR: --apple-id is required.\n");
+		usage(argv[0]);
+		return 2;
+	}
+
+	sid_error_t err;
+	if (forget) {
+		if (!sid_keyring_available()) {
+			fprintf(stderr, "ERROR: no system keyring backend in this build.\n");
+			return 1;
+		}
+		err = sid_keyring_delete(SID_KEYRING_SERVICE, apple_id);
+		if (err != SID_E_SUCCESS) {
+			fprintf(stderr, "ERROR: %s: %s\n", sid_strerror(err), sid_last_error());
+			return 1;
+		}
+		printf("PASSWORD_FORGOTTEN %s\n", apple_id);
+		return 0;
+	}
+
+	if (!password && !password_stdin && !use_keyring) {
+		fprintf(stderr, "ERROR: a password (or --keyring) is required.\n");
 		usage(argv[0]);
 		return 2;
 	}
 
 	char *secret = NULL;
-	if (password_stdin) {
+	char *keyring_password = NULL;
+	if (use_keyring) {
+		if (!sid_keyring_available()) {
+			fprintf(stderr, "ERROR: no system keyring backend in this build.\n");
+			return 1;
+		}
+		err = sid_keyring_get(SID_KEYRING_SERVICE, apple_id, &keyring_password);
+		if (err != SID_E_SUCCESS) {
+			fprintf(stderr, "ERROR: %s: %s\n", sid_strerror(err), sid_last_error());
+			return 1;
+		}
+		password = keyring_password;
+	} else if (password_stdin) {
 		printf("Apple ID password: ");
 		fflush(stdout);
 		secret = read_line();
@@ -196,7 +241,6 @@ int main(int argc, char **argv)
 	sid_anisette_t *anisette = NULL;
 	sid_apple_id_t *account = NULL;
 	char *token = NULL;
-	sid_error_t err;
 	int result = 0;
 
 	if ((err = sid_anisette_new(&anisette)) != SID_E_SUCCESS) goto fail;
@@ -209,6 +253,17 @@ int main(int argc, char **argv)
 	fflush(stdout);
 	if ((err = sid_apple_id_login(account, password)) != SID_E_SUCCESS) goto fail;
 	printf("Signed in.\n");
+
+	if (save_password) {
+		if (!sid_keyring_available()) {
+			fprintf(stderr, "ERROR: no system keyring backend in this build.\n");
+			result = 1;
+			goto cleanup;
+		}
+		err = sid_keyring_set(SID_KEYRING_SERVICE, apple_id, password);
+		if (err != SID_E_SUCCESS) goto fail;
+		printf("PASSWORD_SAVED %s\n", apple_id);
+	}
 
 	if (app) {
 		if ((err = sid_apple_id_get_app_token(account, app, &token)) != SID_E_SUCCESS)
@@ -229,6 +284,10 @@ cleanup:
 	if (secret) {
 		memset(secret, 0, strlen(secret));
 		free(secret);
+	}
+	if (keyring_password) {
+		memset(keyring_password, 0, strlen(keyring_password));
+		sid_keyring_free_string(keyring_password);
 	}
 	return result;
 }

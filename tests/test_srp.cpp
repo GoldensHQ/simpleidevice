@@ -95,7 +95,8 @@ static bool run_case(const std::string& username, const std::string& password,
 	BN_mod_mul(Avu, A, vu, n, ctx);
 	BIGNUM* S = BN_new();
 	BN_mod_exp(S, Avu, b, n, ctx);
-	std::string S_server = bn_bytes(S);
+	/* Apple pads S to the group width before hashing it into K. */
+	std::string S_server = pad(S, 256);
 	std::string K = sid::sha256(S_server);
 
 	std::string m1_server = sid::sha256(
@@ -103,7 +104,7 @@ static bool run_case(const std::string& username, const std::string& password,
 		+ sid::sha256(username) + salt + A_bytes + B_bytes + K);
 	std::string m2_server = sid::sha256(A_bytes + m1_server + K);
 
-	bool ok = client_ok && key == S_server && proof == m1_server
+	bool ok = client_ok && key == K && proof == m1_server
 	          && expected_m2 == m2_server;
 	if (!ok) {
 		std::fprintf(stderr, "SRP mismatch: client=%d key=%d m1=%d m2=%d\n",

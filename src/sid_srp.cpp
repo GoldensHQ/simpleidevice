@@ -90,7 +90,8 @@ std::string Srp::public_ephemeral(std::string* a_out)
 	                     static_cast<int>(a_out->size()), nullptr);
 	BIGNUM* A = BN_new();
 	std::string result;
-	if (a && A && BN_mod_exp(A, g, a, n, ctx) == 1) result = bn_to_string(A);
+	/* Apple expects A as a fixed-width 256-byte value. */
+	if (a && A && BN_mod_exp(A, g, a, n, ctx) == 1) result = pad_bn(A, 256);
 	if (A) BN_free(A);
 	if (a) BN_free(a);
 	return result;
@@ -161,13 +162,16 @@ bool Srp::process(const std::string& a_bytes, const std::string& username,
 		if (math_ok) math_ok = BN_add(exp, a, ux) == 1;
 		if (math_ok) math_ok = BN_mod_exp(S, base, exp, n, ctx) == 1;
 		if (math_ok) {
-			std::string K = sha256(bn_to_string(S));
+			/* K = H(PAD(S)), with S padded to the group size. */
+			std::string K = sha256(pad_bn(S, 256));
+			std::string padded_A = pad_bn(A, 256);
 			std::string hn_xor_hg = xor_hashes(sha256(pad_bn(n, 256)),
 			                                  sha256(pad_bn(g, 256)));
 			*proof = sha256(hn_xor_hg + sha256(username) + salt
-			                + bn_to_string(A) + b_bytes + K);
-			*expected_server_proof = sha256(bn_to_string(A) + *proof + K);
-			*key = bn_to_string(S);
+			                + padded_A + b_bytes + K);
+			*expected_server_proof = sha256(padded_A + *proof + K);
+			/* The caller derives the SPD keys from the session key K. */
+			*key = K;
 		}
 		if (gx) BN_free(gx);
 		if (kgx) BN_free(kgx);

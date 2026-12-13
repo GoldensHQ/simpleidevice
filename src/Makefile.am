@@ -10,6 +10,7 @@ AM_CPPFLAGS = \
 	$(libplist_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libcurl_CFLAGS) \
+	$(libsecret_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
@@ -35,9 +36,22 @@ libimobiledevice_1_0_la_LIBADD = $(top_builddir)/common/libinternalcommon.la $(t
 if HAVE_WIRELESS_PAIRING
 libimobiledevice_1_0_la_LIBADD += $(top_builddir)/3rd_party/ed25519/libed25519.la $(top_builddir)/3rd_party/libsrp6a-sha512/libsrp6a-sha512.la
 endif
+if HAVE_KEYRING_LIBSECRET
+libimobiledevice_1_0_la_LIBADD += $(libsecret_LIBS)
+endif
+if HAVE_KEYRING
+if WIN32
+libimobiledevice_1_0_la_LIBADD += -ladvapi32
+endif
+endif
 libimobiledevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info $(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined
 if DARWIN
 libimobiledevice_1_0_la_LDFLAGS += -framework CoreFoundation -framework SystemConfiguration
+endif
+if HAVE_KEYRING
+if DARWIN
+libimobiledevice_1_0_la_LDFLAGS += -framework Security
+endif
 endif
 libimobiledevice_1_0_la_SOURCES = \
 	idevice.c idevice.h \
@@ -87,6 +101,7 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_http.cpp sid_http.h \
 	sid_srp.cpp sid_srp.h \
 	sid_apple_id.cpp \
+	sid_keyring.cpp \
 	sid_developer.cpp
 
 if WIN32

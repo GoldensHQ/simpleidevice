@@ -145,6 +145,46 @@ esac
 AM_CONDITIONAL(WIN32, test x$win32 = xtrue)
 AM_CONDITIONAL(DARWIN, test x$darwin = xtrue)
 
+# Optional system keyring backend for secrets (libsecret / Keychain / WinCred).
+AC_ARG_WITH([keyring],
+            [AS_HELP_STRING([--without-keyring],
+            [build without system keyring support (default: auto-detect)])],
+            [], [with_keyring=auto])
+have_keyring=no
+keyring_backend=none
+if test "x$with_keyring" != "xno"; then
+  case ${host_os} in
+    darwin*)
+      AC_CHECK_HEADER([Security/Security.h],
+                      [have_keyring=yes; keyring_backend=keychain], [])
+      ;;
+    *mingw*|*cygwin*)
+      have_keyring=yes
+      keyring_backend=wincred
+      ;;
+    *)
+      PKG_CHECK_MODULES(libsecret, libsecret-1 >= 0.18,
+                        [have_keyring=yes; keyring_backend=libsecret],
+                        [have_keyring=no])
+      ;;
+  esac
+fi
+if test "x$with_keyring" = "xyes" && test "x$have_keyring" = "xno"; then
+  AC_MSG_ERROR([system keyring support requested but no backend was found])
+fi
+if test "x$have_keyring" = "xyes"; then
+  AC_DEFINE_UNQUOTED([SID_KEYRING_BACKEND], ["$keyring_backend"],
+                     [Name of the compiled-in system keyring backend])
+  case "$keyring_backend" in
+    libsecret) AC_DEFINE([SID_KEYRING_LIBSECRET], 1, [Use libsecret for the keyring]) ;;
+    keychain)  AC_DEFINE([SID_KEYRING_KEYCHAIN], 1, [Use macOS Keychain for the keyring]) ;;
+    wincred)   AC_DEFINE([SID_KEYRING_WINCRED], 1, [Use Windows Credential Manager]) ;;
+  esac
+fi
+AM_CONDITIONAL([HAVE_KEYRING], [test "x$have_keyring" = "xyes"])
+AM_CONDITIONAL([HAVE_KEYRING_LIBSECRET], [test "x$keyring_backend" = "xlibsecret"])
+AC_SUBST([keyring_backend])
+
 AC_CHECK_MEMBER(struct dirent.d_type, AC_DEFINE(HAVE_DIRENT_D_TYPE, 1, [define if struct dirent has member d_type]),, [#include <dirent.h>])
 
 # Cython Python Bindings

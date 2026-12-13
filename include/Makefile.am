@@ -44,6 +44,7 @@ nobase_include_HEADERS = \
 	simpleidevice/backup2.h \
 	simpleidevice/mobileconfig.h \
 	simpleidevice/apple_id.h \
+	simpleidevice/keyring.h \
 	simpleidevice/developer.h \
 	simpleidevice/zsign.h \
 	simpleidevice/simpleidevice.h

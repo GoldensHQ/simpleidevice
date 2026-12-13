@@ -409,6 +409,22 @@ def bind() -> None:
         ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(c_plist),
     ]
 
+    # --- keyring (optional system backend) --------------------------------
+    lib.sid_keyring_available.restype = ctypes.c_int
+    lib.sid_keyring_available.argtypes = []
+    lib.sid_keyring_backend.restype = ctypes.c_char_p
+    lib.sid_keyring_backend.argtypes = []
+    lib.sid_keyring_set.restype = c_error
+    lib.sid_keyring_set.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+    lib.sid_keyring_get.restype = c_error
+    lib.sid_keyring_get.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_keyring_delete.restype = c_error
+    lib.sid_keyring_delete.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    lib.sid_keyring_free_string.restype = None
+    lib.sid_keyring_free_string.argtypes = [c_handle]
+
     # --- plist ------------------------------------------------------------
     pl.plist_free.restype = None
     pl.plist_free.argtypes = [c_plist]

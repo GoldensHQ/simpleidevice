@@ -92,9 +92,12 @@ POST_UNINSTALL = :
 build_triplet = @build@
 host_triplet = @host@
 @HAVE_WIRELESS_PAIRING_TRUE@am__append_1 = $(top_builddir)/3rd_party/ed25519/libed25519.la $(top_builddir)/3rd_party/libsrp6a-sha512/libsrp6a-sha512.la
-@DARWIN_TRUE@am__append_2 = -framework CoreFoundation -framework SystemConfiguration
-@WIN32_TRUE@am__append_3 = -avoid-version -static-libgcc
-@WIN32_TRUE@am__append_4 = -lole32 -lws2_32 -lgdi32
+@HAVE_KEYRING_LIBSECRET_TRUE@am__append_2 = $(libsecret_LIBS)
+@HAVE_KEYRING_TRUE@@WIN32_TRUE@am__append_3 = -ladvapi32
+@DARWIN_TRUE@am__append_4 = -framework CoreFoundation -framework SystemConfiguration
+@DARWIN_TRUE@@HAVE_KEYRING_TRUE@am__append_5 = -framework Security
+@WIN32_TRUE@am__append_6 = -avoid-version -static-libgcc
+@WIN32_TRUE@am__append_7 = -lole32 -lws2_32 -lgdi32
 subdir = src
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/ac_pkg_cython.m4 \
@@ -154,7 +157,7 @@ am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
 	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo \
 	sid_zsign.lo sid_json.lo sid_http.lo sid_srp.lo \
-	sid_apple_id.lo sid_developer.lo
+	sid_apple_id.lo sid_keyring.lo sid_developer.lo
 libimobiledevice_1_0_la_OBJECTS =  \
 	$(am_libimobiledevice_1_0_la_OBJECTS)
 AM_V_lt = $(am__v_lt_@AM_V@)
@@ -166,9 +169,12 @@ libimobiledevice_1_0_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX \
 	$(AM_CXXFLAGS) $(CXXFLAGS) $(libimobiledevice_1_0_la_LDFLAGS) \
 	$(LDFLAGS) -o $@
 am__DEPENDENCIES_1 =
+@HAVE_KEYRING_LIBSECRET_TRUE@am__DEPENDENCIES_2 =  \
+@HAVE_KEYRING_LIBSECRET_TRUE@	$(am__DEPENDENCIES_1)
 libimobiledevice_1_0_la_DEPENDENCIES =  \
 	$(top_builddir)/common/libinternalcommon.la \
 	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
+	$(am__DEPENDENCIES_2) $(am__DEPENDENCIES_1) \
 	$(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
@@ -206,7 +212,8 @@ am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_house_arrest.Plo \
 	./$(DEPDIR)/sid_http.Plo \
 	./$(DEPDIR)/sid_installation_proxy.Plo \
-	./$(DEPDIR)/sid_json.Plo ./$(DEPDIR)/sid_mobileconfig.Plo \
+	./$(DEPDIR)/sid_json.Plo ./$(DEPDIR)/sid_keyring.Plo \
+	./$(DEPDIR)/sid_mobileconfig.Plo \
 	./$(DEPDIR)/sid_notification_proxy.Plo \
 	./$(DEPDIR)/sid_screenshot.Plo ./$(DEPDIR)/sid_springboard.Plo \
 	./$(DEPDIR)/sid_srp.Plo ./$(DEPDIR)/sid_syslog.Plo \
@@ -422,6 +429,7 @@ htmldir = @htmldir@
 includedir = @includedir@
 infodir = @infodir@
 install_sh = @install_sh@
+keyring_backend = @keyring_backend@
 libcurl_CFLAGS = @libcurl_CFLAGS@
 libcurl_LIBS = @libcurl_LIBS@
 libdir = @libdir@
@@ -431,6 +439,8 @@ libgnutls_CFLAGS = @libgnutls_CFLAGS@
 libgnutls_LIBS = @libgnutls_LIBS@
 libplist_CFLAGS = @libplist_CFLAGS@
 libplist_LIBS = @libplist_LIBS@
+libsecret_CFLAGS = @libsecret_CFLAGS@
+libsecret_LIBS = @libsecret_LIBS@
 libtasn1_CFLAGS = @libtasn1_CFLAGS@
 libtasn1_LIBS = @libtasn1_LIBS@
 libtatsu_CFLAGS = @libtatsu_CFLAGS@
@@ -482,6 +492,7 @@ AM_CPPFLAGS = \
 	$(libplist_CFLAGS) \
 	$(libusbmuxd_CFLAGS) \
 	$(libcurl_CFLAGS) \
+	$(libsecret_CFLAGS) \
 	$(limd_glue_CFLAGS)
 
 AM_CFLAGS = \
@@ -506,10 +517,10 @@ lib_LTLIBRARIES = libimobiledevice-1.0.la
 libimobiledevice_1_0_la_LIBADD =  \
 	$(top_builddir)/common/libinternalcommon.la \
 	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
-	$(am__append_4)
+	$(am__append_2) $(am__append_3) $(am__append_7)
 libimobiledevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info \
-	$(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined $(am__append_2) \
-	$(am__append_3)
+	$(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined $(am__append_4) \
+	$(am__append_5) $(am__append_6)
 libimobiledevice_1_0_la_SOURCES = \
 	idevice.c idevice.h \
 	service.c service.h \
@@ -558,6 +569,7 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_http.cpp sid_http.h \
 	sid_srp.cpp sid_srp.h \
 	sid_apple_id.cpp \
+	sid_keyring.cpp \
 	sid_developer.cpp
 
 pkgconfigdir = $(libdir)/pkgconfig
@@ -681,6 +693,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_http.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_installation_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_json.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_keyring.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mobileconfig.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_notification_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_screenshot.Plo@am__quote@ # am--include-marker
@@ -972,6 +985,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/sid_http.Plo
 	-rm -f ./$(DEPDIR)/sid_installation_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_json.Plo
+	-rm -f ./$(DEPDIR)/sid_keyring.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
@@ -1065,6 +1079,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/sid_http.Plo
 	-rm -f ./$(DEPDIR)/sid_installation_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_json.Plo
+	-rm -f ./$(DEPDIR)/sid_keyring.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
