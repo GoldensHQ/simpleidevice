@@ -535,7 +535,7 @@ def bind() -> None:
     lib.sid_developer_download_profile.restype = c_error
     lib.sid_developer_download_profile.argtypes = [
         c_handle, ctypes.c_char_p, ctypes.c_char_p,
-        ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(c_size),
+        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(c_size),
     ]
     lib.sid_developer_free_string.restype = None
     lib.sid_developer_free_string.argtypes = [ctypes.c_char_p]

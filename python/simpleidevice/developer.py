@@ -136,7 +136,7 @@ class Developer:
                 lib().sid_developer_free_string(raw)
 
     def download_profile(self, team_id: str, app_id_id: str) -> bytes:
-        raw = ctypes.c_char_p()
+        raw = ctypes.c_void_p()
         size = c_size()
         errors.check(
             lib().sid_developer_download_profile(
@@ -150,10 +150,10 @@ class Developer:
         try:
             if not raw.value:
                 return b""
-            return ctypes.string_at(raw.value, size.value)
+            return ctypes.string_at(raw, size.value)
         finally:
             if raw.value:
-                lib().sid_developer_free_string(raw)
+                lib().sid_free(raw)
 
 
 # Aliases

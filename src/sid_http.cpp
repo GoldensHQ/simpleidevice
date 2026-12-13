@@ -222,7 +222,6 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 
 	char error_buffer[CURL_ERROR_SIZE] = {0};
 	curl_easy_setopt(curl_, CURLOPT_ERRORBUFFER, error_buffer);
-	curl_easy_setopt(curl_, CURLOPT_VERBOSE, 1L);
 
 	CURLcode code = curl_easy_perform(curl_);
 	if (list) curl_slist_free_all(list);
