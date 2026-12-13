@@ -436,20 +436,25 @@ def bind() -> None:
     ]
 
     # --- keyring (optional system backend) --------------------------------
-    lib.sid_keyring_available.restype = ctypes.c_int
-    lib.sid_keyring_available.argtypes = []
-    lib.sid_keyring_backend.restype = ctypes.c_char_p
-    lib.sid_keyring_backend.argtypes = []
-    lib.sid_keyring_set.restype = c_error
-    lib.sid_keyring_set.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
-    lib.sid_keyring_get.restype = c_error
-    lib.sid_keyring_get.argtypes = [
-        ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(c_handle),
-    ]
-    lib.sid_keyring_delete.restype = c_error
-    lib.sid_keyring_delete.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-    lib.sid_keyring_free_string.restype = None
-    lib.sid_keyring_free_string.argtypes = [c_handle]
+    # These symbols are present in every build that compiles sid_keyring.cpp,
+    # but an older/cached engine may lack them. Binding them conditionally keeps
+    # ``lib()`` (and therefore the whole module) usable in that case; the
+    # keyring helpers degrade to "not available" instead of crashing at import.
+    if hasattr(lib, "sid_keyring_available"):
+        lib.sid_keyring_available.restype = ctypes.c_int
+        lib.sid_keyring_available.argtypes = []
+        lib.sid_keyring_backend.restype = ctypes.c_char_p
+        lib.sid_keyring_backend.argtypes = []
+        lib.sid_keyring_set.restype = c_error
+        lib.sid_keyring_set.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.sid_keyring_get.restype = c_error
+        lib.sid_keyring_get.argtypes = [
+            ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(c_handle),
+        ]
+        lib.sid_keyring_delete.restype = c_error
+        lib.sid_keyring_delete.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        lib.sid_keyring_free_string.restype = None
+        lib.sid_keyring_free_string.argtypes = [c_handle]
 
     # --- apple id / anisette ---------------------------------------------
     lib.sid_anisette_fetch_servers.restype = c_error

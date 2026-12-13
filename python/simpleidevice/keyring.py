@@ -25,9 +25,19 @@ from ._api import lib
 DEFAULT_SERVICE = "simpleidevice.appleid"
 
 
+def _has_symbols() -> bool:
+    handle = lib()
+    return hasattr(handle, "sid_keyring_available")
+
+
 def available() -> bool:
     """True when this build has a usable system keyring backend."""
-    return bool(lib().sid_keyring_available())
+    if not _has_symbols():
+        return False
+    try:
+        return bool(lib().sid_keyring_available())
+    except Exception:
+        return False
 
 
 def backend() -> str | None:
@@ -35,12 +45,18 @@ def backend() -> str | None:
 
     Returns None when keyring support was not built in.
     """
+    if not _has_symbols():
+        return None
     value = lib().sid_keyring_backend()
     return value.decode("utf-8", "replace") if value else None
 
 
 def set_secret(account: str, secret: str, service: str = DEFAULT_SERVICE) -> None:
     """Stores (or replaces) a secret.  Raises on backend failure."""
+    if not _has_symbols():
+        raise errors.OperationNotSupported(
+            "system keyring support was not built into this engine"
+        )
     errors.check(lib().sid_keyring_set(
         service.encode("utf-8"), account.encode("utf-8"), secret.encode("utf-8")
     ))
@@ -51,6 +67,10 @@ def get_secret(account: str, service: str = DEFAULT_SERVICE, default=None):
 
     ``default`` is returned instead of raising when the item does not exist.
     """
+    if not _has_symbols():
+        raise errors.OperationNotSupported(
+            "system keyring support was not built into this engine"
+        )
     out = ctypes.c_void_p()
     code = lib().sid_keyring_get(
         service.encode("utf-8"), account.encode("utf-8"), ctypes.byref(out)
@@ -68,6 +88,10 @@ def get_secret(account: str, service: str = DEFAULT_SERVICE, default=None):
 
 def delete_secret(account: str, service: str = DEFAULT_SERVICE) -> None:
     """Deletes a secret.  Raises when the item does not exist."""
+    if not _has_symbols():
+        raise errors.OperationNotSupported(
+            "system keyring support was not built into this engine"
+        )
     errors.check(lib().sid_keyring_delete(
         service.encode("utf-8"), account.encode("utf-8")
     ))
