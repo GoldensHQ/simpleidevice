@@ -51,6 +51,7 @@ extern "C" {
 #include <sys/stat.h>
 #else
 #include <direct.h>
+#include <windows.h>
 #endif
 
 using sid::Headers;
@@ -59,13 +60,39 @@ using sid::HttpResponse;
 using sid::Json;
 using sid::WebSocket;
 
-#define SID_URL_BAG "https://gsa.apple.com/grandslam/GsService2/lookup"
-#define SID_SMS_VERIFY_URL "https://gsa.apple.com/auth/verify/phone"
-#define SID_SMS_CODE_URL "https://gsa.apple.com/auth/verify/phone/securitycode"
-#define SID_TRUSTED_NUMBERS_URL "https://gsa.apple.com/auth"
+#define SID_GSA_PATH_BAG "/grandslam/GsService2/lookup"
+#define SID_GSA_PATH_SMS_VERIFY "/auth/verify/phone"
+#define SID_GSA_PATH_SMS_CODE "/auth/verify/phone/securitycode"
+#define SID_GSA_PATH_TRUSTED_NUMBERS "/auth"
 
 /* Do not walk the entire public server list when several servers are down. */
 #define SID_MAX_SERVER_ATTEMPTS 5
+
+/* GrandSlam is served by gsa.apple.com and gsd.apple.com.  Try both so a
+ * single unavailable host does not make sign-in impossible; SID_GSA_HOST
+ * pins one host explicitly. */
+static std::vector<std::string> grand_slam_hosts()
+{
+	std::vector<std::string> hosts;
+	const char* override = getenv("SID_GSA_HOST");
+	if (override && *override) hosts.emplace_back(override);
+	else {
+		hosts.emplace_back("gsa.apple.com");
+		hosts.emplace_back("gsd.apple.com");
+	}
+	return hosts;
+}
+
+/* V3 server implementations disagree on the case of the "result" values:
+ * omnisette-server uses giveIdentifier while anisette-v3-server uses
+ * GiveIdentifier.  Compare them case-insensitively. */
+static std::string lower_copy(const std::string& value)
+{
+	std::string out = value;
+	std::transform(out.begin(), out.end(), out.begin(),
+	               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return out;
+}
 
 /* ------------------------------------------------------------------------ */
 /* Small plist / crypto helpers                                              */
@@ -242,7 +269,8 @@ static bool aes_gcm_decrypt(const std::string& key, const std::string& iv,
 class SidGrandSlam {
 public:
 	SidGrandSlam(const std::string& client_info, const std::string& user_agent)
-		: client_info_(client_info), user_agent_(user_agent), root_(nullptr)
+		: client_info_(client_info), user_agent_(user_agent), root_(nullptr),
+		  host_(grand_slam_hosts().front())
 	{
 		http_.set_timeout(60);
 	}
@@ -250,21 +278,35 @@ public:
 
 	bool fetch_url_bag(std::string* error)
 	{
-		HttpResponse response;
-		if (!http_.request("GET", SID_URL_BAG, base_headers(false), "", &response, error))
-			return false;
-		if (response.status < 200 || response.status >= 300) {
-			if (error) *error = "GrandSlam URL bag returned HTTP " + std::to_string(response.status);
-			return false;
+		std::string last_error;
+		HttpClient bag_http;
+		bag_http.set_timeout(15);
+		for (const std::string& host : grand_slam_hosts()) {
+			HttpResponse response;
+			std::string host_error;
+			std::string url = "https://" + host + SID_GSA_PATH_BAG;
+			if (!bag_http.request("GET", url, base_headers(false), "", &response, &host_error)) {
+				last_error = host + ": " + host_error;
+				continue;
+			}
+			if (response.status < 200 || response.status >= 300) {
+				last_error = host + ": URL bag returned HTTP " + std::to_string(response.status);
+				continue;
+			}
+			root_ = plist_from_string(response.body, error);
+			if (!root_) return false;
+			plist_t urls = plist_dict_item(root_, "urls");
+			if (!urls || plist_get_node_type(urls) != PLIST_DICT) {
+				plist_free(root_);
+				root_ = nullptr;
+				if (error) *error = "GrandSlam URL bag is missing 'urls'";
+				return false;
+			}
+			host_ = host;
+			return true;
 		}
-		root_ = plist_from_string(response.body, error);
-		if (!root_) return false;
-		plist_t urls = plist_dict_item(root_, "urls");
-		if (!urls || plist_get_node_type(urls) != PLIST_DICT) {
-			if (error) *error = "GrandSlam URL bag is missing 'urls'";
-			return false;
-		}
-		return true;
+		if (error) *error = "could not fetch GrandSlam URL bag: " + last_error;
+		return false;
 	}
 
 	std::string url(const char* key) const
@@ -304,7 +346,16 @@ public:
 			if (!http_.request("POST", endpoint, headers, plist_to_string(body),
 			                  &http_response, error))
 				return false;
-			if (http_response.status == 429 && attempt < retries) continue;
+			if ((http_response.status == 429 || http_response.status == 503) && attempt < retries) {
+				/* GrandSlam throttles repeated sign-in attempts; back off. */
+				unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+#ifdef _WIN32
+				Sleep(seconds * 1000);
+#else
+				sleep(seconds);
+#endif
+				continue;
+			}
 			if (http_response.status < 200 || http_response.status >= 300) {
 				if (error) *error = "GrandSlam returned HTTP " + std::to_string(http_response.status);
 				return false;
@@ -340,12 +391,15 @@ public:
 
 	const std::string& client_info() const { return client_info_; }
 	const std::string& user_agent() const { return user_agent_; }
+	std::string endpoint(const char* path) const { return "https://" + host_ + path; }
+	void set_request_timeout(long seconds) { http_.set_timeout(seconds); }
 
 private:
 	std::string client_info_;
 	std::string user_agent_;
 	HttpClient http_;
 	plist_t root_;
+	std::string host_;
 };
 
 /* ------------------------------------------------------------------------ */
@@ -529,6 +583,9 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 	provisioning_headers.emplace_back("X-Apple-I-MD-LU", hex_encode(state->md_lu));
 	provisioning_headers.emplace_back("X-Mme-Device-Id", state->device_id);
 
+	/* The server only waits ~3 seconds for our Apple calls.  Fail fast here so
+	 * the caller can fall back to the V1 endpoint instead of blocking. */
+	gs->set_request_timeout(3);
 	bool ok = false;
 	for (int step = 0; step < 12; step++) {
 		std::string message;
@@ -541,13 +598,14 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 			if (error) *error = "invalid provisioning message: " + parse_error;
 			break;
 		}
-		std::string result = request.get("result").as_string();
+		std::string result_raw = request.get("result").as_string();
+		std::string result = lower_copy(result_raw);
 
-		if (result == "giveIdentifier") {
+		if (result == "giveidentifier") {
 			Json answer = Json::object();
 			answer["identifier"] = Json::string(sid::base64_encode(state->identifier));
 			if (!socket->send_text(answer.dump(), error)) break;
-		} else if (result == "giveStartProvisioningData") {
+		} else if (result == "givestartprovisioningdata") {
 			plist_t body = plist_new_dict();
 			plist_dict_set_item(body, "Header", plist_new_dict());
 			plist_dict_set_item(body, "Request", plist_new_dict());
@@ -562,7 +620,7 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 			Json answer = Json::object();
 			answer["spim"] = Json::string(spim);
 			if (!socket->send_text(answer.dump(), error)) break;
-		} else if (result == "giveEndProvisioningData") {
+		} else if (result == "giveendprovisioningdata") {
 			std::string cpim = request.get("cpim").as_string();
 			plist_t body = plist_new_dict();
 			plist_dict_set_item(body, "Header", plist_new_dict());
@@ -585,7 +643,7 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 			answer["ptm"] = Json::string(ptm);
 			answer["tk"] = Json::string(tk);
 			if (!socket->send_text(answer.dump(), error)) break;
-		} else if (result == "provisioningSuccess") {
+		} else if (result == "provisioningsuccess") {
 			bool valid = false;
 			std::string adi_pb = sid::base64_decode(request.get("adi_pb").as_string(), &valid);
 			if (!valid || adi_pb.empty()) {
@@ -596,15 +654,23 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 			state->adi_pb = adi_pb;
 			ok = true;
 			break;
-		} else if (result == "timeout" || result == "invalidIdentifier" ||
-		           result.find("Error") != std::string::npos) {
-			if (error) *error = "anisette provisioning failed: " + result + ": "
+		} else if (result == "wait" || result == "currentlystartingprovisioning" ||
+		           result == "currentlyendingprovisioning") {
+			continue; /* server is busy with the previous step; try again */
+		} else if (result == "timeout" || result == "invalididentifier" ||
+		           result == "textonly" || result == "closingperrequest" ||
+		           result.find("error") != std::string::npos) {
+			if (error) *error = "anisette provisioning failed: " + result_raw + ": "
 			                 + request.get("message").as_string();
+			break;
+		} else {
+			if (error) *error = "unexpected provisioning message: " + result_raw;
 			break;
 		}
 	}
 	socket->close();
 	delete socket;
+	gs->set_request_timeout(60);
 	return ok;
 }
 
@@ -636,10 +702,10 @@ static bool anisette_fetch_headers(sid_anisette_t* anisette, size_t index,
 		if (error) *error = "invalid anisette get_headers response: " + parse_error;
 		return false;
 	}
-	std::string result = reply.get("result").as_string();
-	if (result == "error") {
+	std::string result = lower_copy(reply.get("result").as_string());
+	if (result.find("error") != std::string::npos) {
 		std::string message = reply.get("message").as_string();
-		if (error) *error = "anisette get_headers: " + message;
+		if (error) *error = "anisette get_headers: " + (message.empty() ? result : message);
 		return false;
 	}
 	std::string machine = reply.get("X-Apple-I-MD-M").as_string();
@@ -656,6 +722,45 @@ static bool anisette_fetch_headers(sid_anisette_t* anisette, size_t index,
 	plist_dict_set_item(dict, "X-Apple-I-MD-M", plist_new_string(machine.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-RINFO", plist_new_string(routing.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-LU", plist_new_string(hex_encode(state->md_lu).c_str()));
+	*headers = dict;
+	return true;
+}
+
+/* Both anisette V3 servers also expose a V1 endpoint that returns ready-made
+ * machine headers.  Unlike V3 provisioning it needs no call to Apple from the
+ * client, so it is used as a fallback when that call misses the server's short
+ * WebSocket timeout. */
+static bool anisette_fetch_headers_v1(sid_anisette_t* anisette, size_t index,
+                                      plist_t* headers, std::string* error)
+{
+	std::string url = std::string(anisette->servers[index].address) + "/";
+	HttpResponse response;
+	if (!anisette->http.request("GET", url, {}, "", &response, error)) return false;
+	if (response.status < 200 || response.status >= 300) {
+		if (error) *error = "anisette V1 returned HTTP " + std::to_string(response.status);
+		return false;
+	}
+	Json reply;
+	std::string parse_error;
+	if (!Json::parse(response.body, &reply, &parse_error) || !reply.is_object()) {
+		if (error) *error = "invalid anisette V1 response: " + parse_error;
+		return false;
+	}
+	std::string device_id = reply.get("X-Mme-Device-Id").as_string();
+	std::string password = reply.get("X-Apple-I-MD").as_string();
+	std::string machine = reply.get("X-Apple-I-MD-M").as_string();
+	std::string routing = reply.get("X-Apple-I-MD-RINFO").as_string();
+	std::string lu = reply.get("X-Apple-I-MD-LU").as_string();
+	if (device_id.empty() || password.empty() || machine.empty()) {
+		if (error) *error = "anisette V1 returned no machine headers";
+		return false;
+	}
+	plist_t dict = plist_new_dict();
+	plist_dict_set_item(dict, "X-Mme-Device-Id", plist_new_string(device_id.c_str()));
+	plist_dict_set_item(dict, "X-Apple-I-MD", plist_new_string(password.c_str()));
+	plist_dict_set_item(dict, "X-Apple-I-MD-M", plist_new_string(machine.c_str()));
+	plist_dict_set_item(dict, "X-Apple-I-MD-RINFO", plist_new_string(routing.c_str()));
+	if (!lu.empty()) plist_dict_set_item(dict, "X-Apple-I-MD-LU", plist_new_string(lu.c_str()));
 	*headers = dict;
 	return true;
 }
@@ -709,18 +814,26 @@ static Headers two_factor_headers(sid_apple_id_t* account, bool sms, std::string
 	std::string adsid = plist_string(account->spd, "adsid");
 	std::string token = plist_string(account->spd, "GsIdmsToken");
 	std::string identity = sid::base64_encode(adsid + ":" + token);
-	std::string routing = plist_string(headers, "X-Apple-I-MD-RINFO");
-	plist_free(headers);
 
 	Headers out;
 	static const char* machine_keys[] = {
-		"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M"
+		"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M", "X-Apple-I-MD-RINFO",
+		"X-Apple-I-MD-LU", "X-Apple-I-Client-Time", "X-Apple-I-TimeZone",
+		"X-Apple-I-SRL-NO", "X-Apple-Locale"
 	};
 	for (const char* key : machine_keys) {
-		out.emplace_back(key, plist_string(headers, key));
+		std::string value = plist_string(headers, key);
+		if (value.empty() && !strcmp(key, "X-Apple-I-Client-Time")) {
+			time_t now = time(nullptr);
+			struct tm* utc = gmtime(&now);
+			char buffer[32] = {0};
+			if (utc) strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", utc);
+			value = buffer;
+		}
+		if (!value.empty()) out.emplace_back(key, value);
 	}
+	plist_free(headers);
 	out.emplace_back("X-Apple-Identity-Token", identity);
-	out.emplace_back("X-Apple-I-MD-RINFO", routing);
 	for (const auto& pair : account->gs->base_headers(sms)) out.push_back(pair);
 	return out;
 }
@@ -940,40 +1053,60 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 
 	std::string last_error;
 	for (size_t i = 0; i < std::min(anisette->servers.size(), static_cast<size_t>(SID_MAX_SERVER_ATTEMPTS)); i++) {
+		last_error.clear();
 		std::string info;
 		std::string agent;
 		std::string error;
-		if (!anisette_client_info(anisette, i, &info, &agent, &error)) { last_error = error; continue; }
-
-		SidAnisetteState state = anisette_state_for(anisette, anisette->servers[i].address);
-		SidGrandSlam* gs = new SidGrandSlam(info, agent);
-		if (!gs->fetch_url_bag(&error)) { last_error = error; delete gs; continue; }
-
 		plist_t result = nullptr;
-		bool needs_provisioning = state.adi_pb.empty();
-		if (!needs_provisioning &&
-		    !anisette_fetch_headers(anisette, i, &state, nullptr, &result, &error)) {
-			/* -45061 means the ADI identity is not provisioned on this server. */
-			needs_provisioning = error.find("-45061") != std::string::npos;
-			if (!needs_provisioning) { last_error = error; delete gs; continue; }
-		}
-		if (needs_provisioning) {
-			if (!anisette_provision(anisette, i, &state, gs, &error)) {
-				last_error = error; delete gs; continue;
+
+		if (anisette_client_info(anisette, i, &info, &agent, &error)) {
+			SidAnisetteState state = anisette_state_for(anisette, anisette->servers[i].address);
+			SidGrandSlam* gs = new SidGrandSlam(info, agent);
+			if (!gs->fetch_url_bag(&error)) {
+				last_error = error;
+			} else {
+				bool needs_provisioning = state.adi_pb.empty();
+				if (!needs_provisioning &&
+				    !anisette_fetch_headers(anisette, i, &state, nullptr, &result, &error)) {
+					/* -45061 means the ADI identity is not provisioned here. */
+					needs_provisioning = error.find("-45061") != std::string::npos;
+					if (!needs_provisioning) last_error = error;
+				}
+				if (needs_provisioning && last_error.empty()) {
+					if (!anisette_provision(anisette, i, &state, gs, &error)) {
+						last_error = error;
+					} else {
+						result = nullptr;
+						if (!anisette_fetch_headers(anisette, i, &state, nullptr, &result, &error))
+							last_error = error;
+					}
+				}
 			}
-			result = nullptr;
-			if (!anisette_fetch_headers(anisette, i, &state, nullptr, &result, &error)) {
-				last_error = error; delete gs; continue;
+			delete gs;
+		} else {
+			last_error = error;
+		}
+
+		/* V3 asks the client to talk to Apple and can miss the server's short
+		 * timeout.  V1 returns the headers directly, so use it as a fallback. */
+		if (!result) {
+			std::string v1_error;
+			if (anisette_fetch_headers_v1(anisette, i, &result, &v1_error)) {
+				info.clear();
+				agent.clear();
+			} else {
+				if (!last_error.empty()) last_error += "; ";
+				last_error += "V1 fallback: " + v1_error;
 			}
 		}
-		delete gs;
+		if (!result) continue;
 
 		if (anisette->headers) plist_free(anisette->headers);
 		anisette->headers = plist_copy(result);
 		anisette->headers_at = now;
 		anisette->active = i;
-		anisette->client_info = info;
-		anisette->user_agent = agent;
+		if (!info.empty()) anisette->client_info = info;
+		if (!agent.empty()) anisette->user_agent = agent;
 		*headers = plist_copy(result);
 		plist_free(result);
 		return SID_E_SUCCESS;
@@ -990,11 +1123,19 @@ static void build_cpd_from_headers(plist_t headers, plist_t* cpd)
 	plist_dict_set_item(dict, "pbe", plist_new_string("false"));
 	plist_dict_set_item(dict, "prkgen", plist_new_string("true"));
 	plist_dict_set_item(dict, "svct", plist_new_string("iCloud"));
-	static const char* keys[] = {"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M"};
+	/* GrandSlam expects the device/time data from the anisette headers too. */
+	static const char* keys[] = {
+		"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M",
+		"X-Apple-I-MD-LU", "X-Apple-I-MD-RINFO", "X-Apple-I-Client-Time",
+		"X-Apple-I-SRL-NO", "X-Apple-I-TimeZone", "X-Apple-Locale"
+	};
 	for (const char* key : keys) {
 		plist_t item = plist_dict_item(headers, key);
 		if (item) plist_dict_set_item(dict, key, plist_copy(item));
 	}
+	std::string device = plist_string(headers, "X-Mme-Device-Id");
+	if (!device.empty())
+		plist_dict_set_item(dict, "AppleIDClientIdentifier", plist_new_string(device.c_str()));
 	*cpd = dict;
 }
 
@@ -1091,6 +1232,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 
 	plist_t init = plist_new_dict();
 	plist_dict_set_item(init, "Header", plist_new_dict());
+	plist_dict_set_item(plist_dict_item(init, "Header"), "Version", plist_new_string("1.0.1"));
 	plist_dict_set_item(init, "Request", plist_new_dict());
 	plist_t request = plist_dict_item(init, "Request");
 	plist_dict_set_item(request, "A2k", plist_new_data(A.data(), A.size()));
@@ -1105,7 +1247,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	plist_t response = nullptr;
 	bool ok = account->gs->plist_request(service, init, {}, 3, &response, error);
 	plist_free(init);
-	if (!ok) { plist_free(cpd); return false; }
+	if (!ok) { plist_free(cpd); *error = "GrandSlam init: " + *error; return false; }
 
 	/* Anisette resync (hsc 434): ask the server for corrected machine data. */
 	plist_t status = plist_dict_item(response, "Status");
@@ -1127,6 +1269,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		cpd = fresh;
 		init = plist_new_dict();
 		plist_dict_set_item(init, "Header", plist_new_dict());
+		plist_dict_set_item(plist_dict_item(init, "Header"), "Version", plist_new_string("1.0.1"));
 		plist_dict_set_item(init, "Request", plist_new_dict());
 		request = plist_dict_item(init, "Request");
 		plist_dict_set_item(request, "A2k", plist_new_data(A.data(), A.size()));
@@ -1139,7 +1282,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		plist_dict_set_item(request, "u", plist_new_string(account->apple_id.c_str()));
 		ok = account->gs->plist_request(service, init, {}, 3, &response, error);
 		plist_free(init);
-		if (!ok) { plist_free(cpd); return false; }
+		if (!ok) { plist_free(cpd); *error = "GrandSlam init (resync): " + *error; return false; }
 	}
 
 	std::string salt = plist_data(response, "s");
@@ -1200,7 +1343,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	plist_t final_response = nullptr;
 	ok = account->gs->plist_request(service, complete, close_headers, 3, &final_response, error);
 	plist_free(complete);
-	if (!ok) return false;
+	if (!ok) { *error = "GrandSlam complete: " + *error; return false; }
 
 	std::string server_m2 = plist_data(final_response, "M2");
 	if (server_m2 != expected_m2) {
@@ -1285,7 +1428,8 @@ static bool apple_id_trusted_numbers(sid_apple_id_t* account, Json* numbers, std
 	Headers headers = two_factor_headers(account, true, error);
 	if (headers.empty()) return false;
 	HttpResponse response;
-	if (!HttpClient().request("GET", SID_TRUSTED_NUMBERS_URL, headers, "", &response, error))
+	if (!HttpClient().request("GET", account->gs->endpoint(SID_GSA_PATH_TRUSTED_NUMBERS),
+	                          headers, "", &response, error))
 		return false;
 	Json value;
 	std::string parse_error;
@@ -1307,7 +1451,8 @@ static bool apple_id_send_sms(sid_apple_id_t* account, const std::string& id, st
 	Headers headers = two_factor_headers(account, true, error);
 	if (headers.empty()) return false;
 	HttpResponse response;
-	if (!HttpClient().request("PUT", SID_SMS_VERIFY_URL, headers, body.dump(), &response, error))
+	if (!HttpClient().request("PUT", account->gs->endpoint(SID_GSA_PATH_SMS_VERIFY),
+	                          headers, body.dump(), &response, error))
 		return false;
 	if (response.status >= 200 && response.status < 300) return true;
 	std::string code, title, message;
@@ -1335,7 +1480,8 @@ static bool apple_id_verify_sms(sid_apple_id_t* account, const std::string& id,
 	Headers headers = two_factor_headers(account, true, error);
 	if (headers.empty()) return false;
 	HttpResponse response;
-	if (!HttpClient().request("POST", SID_SMS_CODE_URL, headers, body.dump(), &response, error))
+	if (!HttpClient().request("POST", account->gs->endpoint(SID_GSA_PATH_SMS_CODE),
+	                          headers, body.dump(), &response, error))
 		return false;
 	if (response.status >= 200 && response.status < 300) return true;
 	std::string error_code, title, message;
@@ -1531,6 +1677,13 @@ extern "C" sid_error_t sid_apple_id_get_app_token(sid_apple_id_t* account,
 	plist_t tokens = plist_dict_item(token_plist, "t");
 	std::string value = plist_string(tokens, full_app.c_str());
 	std::string final_value = value.empty() ? plist_string(tokens, app) : value;
+	/* Apple wraps the token as {duration, expiry, token} per app. */
+	if (final_value.empty() && tokens) {
+		plist_t node = plist_dict_item(tokens, full_app.c_str());
+		if (!node) node = plist_dict_item(tokens, app);
+		if (node && plist_get_node_type(node) == PLIST_DICT)
+			final_value = plist_string(node, "token");
+	}
 	plist_free(token_plist);
 	if (final_value.empty())
 		return sid_fail(SID_E_NOT_FOUND, "no app token for %s", app);

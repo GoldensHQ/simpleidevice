@@ -104,18 +104,42 @@ static const char kAppleRootCA[] =
 	"UKqK1drk/NAJBzewdXUh\n"
 	"-----END CERTIFICATE-----\n";
 
+/* gsd.apple.com chains to Apple Root CA - G3, which is not in every OpenSSL
+ * CA bundle.  Trust it explicitly alongside the legacy Apple Root CA. */
+static const char kAppleRootCA_G3[] =
+	"-----BEGIN CERTIFICATE-----\n"
+	"MIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA1UEAwwS\n"
+	"QXBwbGUgUm9vdCBDQSAtIEczMSYwJAYDVQQLDB1BcHBsZSBDZXJ0aWZpY2F0aW9u\n"
+	"IEF1dGhvcml0eTETMBEGA1UECgwKQXBwbGUgSW5jLjELMAkGA1UEBhMCVVMwHhcN\n"
+	"MTQwNDMwMTgxOTA2WhcNMzkwNDMwMTgxOTA2WjBnMRswGQYDVQQDDBJBcHBsZSBS\n"
+	"b290IENBIC0gRzMxJjAkBgNVBAsMHUFwcGxlIENlcnRpZmljYXRpb24gQXV0aG9y\n"
+	"aXR5MRMwEQYDVQQKDApBcHBsZSBJbmMuMQswCQYDVQQGEwJVUzB2MBAGByqGSM49\n"
+	"AgEGBSuBBAAiA2IABJjpLz1AcqTtkyJygRMc3RCV8cWjTnHcFBbZDuWmBSp3ZHtf\n"
+	"TjjTuxxEtX/1H7YyYl3J6YRbTzBPEVoA/VhYDKX1DyxNB0cTddqXl5dvMVztK517\n"
+	"IDvYuVTZXpmkOlEKMaNCMEAwHQYDVR0OBBYEFLuw3qFYM4iapIqZ3r6966/ayySr\n"
+	"MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMDA2gA\n"
+	"MGUCMQCD6cHEFl4aXTQY2e3v9GwOAEZLuN+yRhHFD/3meoyhpmvOwgPUnPWTxnS4\n"
+	"at+qIxUCMG1mihDK1A3UT82NQz60imOlM27jbdoXt2QfyFMm+YhidDkLF1vLUagM\n"
+	"6BgD56KyKA==\n"
+	"-----END CERTIFICATE-----\n";
+
+static void add_apple_cert(SSL_CTX* ctx, const char* pem)
+{
+	X509_STORE* store = SSL_CTX_get_cert_store(ctx);
+	BIO* bio = BIO_new_mem_buf(pem, -1);
+	if (!bio) return;
+	X509* cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
+	if (cert) {
+		X509_STORE_add_cert(store, cert);
+		X509_free(cert);
+	}
+	BIO_free(bio);
+}
+
 static CURLcode add_apple_root(CURL*, void* sslctx, void*) {
 	SSL_CTX* ctx = static_cast<SSL_CTX*>(sslctx);
-	X509_STORE* store = SSL_CTX_get_cert_store(ctx);
-	BIO* bio = BIO_new_mem_buf(kAppleRootCA, -1);
-	if (bio) {
-		X509* cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr);
-		if (cert) {
-			X509_STORE_add_cert(store, cert);
-			X509_free(cert);
-		}
-		BIO_free(bio);
-	}
+	add_apple_cert(ctx, kAppleRootCA);
+	add_apple_cert(ctx, kAppleRootCA_G3);
 	return CURLE_OK;
 }
 
@@ -168,6 +192,8 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, write_header);
 	curl_easy_setopt(curl_, CURLOPT_HEADERDATA, out ? &out->headers : nullptr);
 	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.4.0");
+	/* Let curl negotiate gzip and decompress it transparently. */
+	curl_easy_setopt(curl_, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYHOST, 2L);
 	if (curl_uses_openssl()) {
@@ -219,6 +245,8 @@ WebSocket* WebSocket::connect(const std::string& url, std::string* error) {
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 2L);
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+	if (curl_uses_openssl())
+		curl_easy_setopt(curl, CURLOPT_SSL_CTX_FUNCTION, add_apple_root);
 	CURLcode code = curl_easy_perform(curl);
 	if (code != CURLE_OK) {
 		std::string message = curl_easy_strerror(code);

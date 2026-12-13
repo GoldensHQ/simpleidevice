@@ -78,6 +78,31 @@ SIMPLEIDEVICE_API sid_error_t sid_developer_create_certificate(
                                 char **cert_pem_out,
                                 char **key_pem_out);
 
+/**
+ * Makes sure the team has an explicit App ID for @p identifier and returns
+ * its portal appIdId (free with sid_developer_free_string()).  @p name may be
+ * NULL.  A free account needs one explicit App ID per bundle identifier.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_developer_ensure_app_id(
+                                sid_developer_t *developer,
+                                const char *team_id,
+                                const char *identifier,
+                                const char *name,
+                                char **app_id_out);
+
+/**
+ * Downloads the team provisioning profile (a binary .mobileprovision) for
+ * @p app_id_id.  On success @p profile_out receives the bytes and
+ * @p profile_len their length; free @p profile_out with
+ * sid_developer_free_string().
+ */
+SIMPLEIDEVICE_API sid_error_t sid_developer_download_profile(
+                                sid_developer_t *developer,
+                                const char *team_id,
+                                const char *app_id_id,
+                                char **profile_out,
+                                size_t *profile_len);
+
 SIMPLEIDEVICE_API void sid_developer_free_string(char *value);
 
 #ifdef __cplusplus

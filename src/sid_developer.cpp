@@ -122,7 +122,8 @@ static std::string plist_to_string(plist_t node)
 }
 
 static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
-                       const char *team_id, plist_t *response_out, std::string *error)
+                       const char *team_id, plist_t *response_out, std::string *error,
+                       int64_t *result_code_out = nullptr)
 {
 	if (!dev || !action || !body || !response_out) {
 		if (error) *error = "invalid argument";
@@ -133,18 +134,30 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	plist_dict_set_item(body, "clientId", plist_new_string(DEV_CLIENT_ID));
 	plist_dict_set_item(body, "protocolVersion", plist_new_string(DEV_PROTOCOL));
 	plist_dict_set_item(body, "requestId", plist_new_string(make_uuid().c_str()));
+	plist_t locales = plist_new_array();
+	plist_array_append_item(locales, plist_new_string("en_US"));
+	plist_dict_set_item(body, "userLocale", locales);
 	if (team_id && *team_id)
 		plist_dict_set_item(body, "teamId", plist_new_string(team_id));
+
+	char *client_info = nullptr;
+	char *user_agent = nullptr;
+	sid_anisette_get_client_info(dev->anisette, &client_info, &user_agent);
 
 	Headers headers;
 	headers.emplace_back("Content-Type", "text/x-xml-plist");
 	headers.emplace_back("Accept", "text/x-xml-plist");
 	headers.emplace_back("Accept-Language", "en-us");
-	headers.emplace_back("User-Agent", "Xcode");
+	headers.emplace_back("Connection", "close");
+	headers.emplace_back("User-Agent", user_agent && *user_agent ? user_agent : "akd/1.0");
 	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
-	headers.emplace_back("X-Xcode-Version", "11.2 (11B41)");
+	headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
 	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
 	headers.emplace_back("X-Apple-GS-Token", dev->token);
+	if (client_info && *client_info)
+		headers.emplace_back("X-Mme-Client-Info", client_info);
+	free(client_info);
+	free(user_agent);
 
 	plist_t anisette_headers = nullptr;
 	sid_error_t ae = sid_anisette_get_headers(dev->anisette, &anisette_headers);
@@ -179,6 +192,7 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	if (!root) return false;
 
 	int64_t result_code = plist_integer(root, "resultCode", 0);
+	if (result_code_out) *result_code_out = result_code;
 	/* Some responses nest resultCode inside; check top-level only. */
 	if (result_code != 0) {
 		std::string msg = plist_string(root, "resultString");
@@ -247,11 +261,16 @@ extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
 
 	plist_t response = nullptr;
 	std::string error;
-	if (!qh_request(developer, "ios/addDevice", body, team_id, &response, &error)) {
-		plist_free(body);
+	int64_t result_code = 0;
+	bool added = qh_request(developer, "ios/addDevice", body, team_id, &response, &error,
+	                        &result_code);
+	plist_free(body);
+	if (!added) {
+		/* Registering an already registered device is not an error. */
+		if (result_code == 35 && error.find("already exists") != std::string::npos)
+			return SID_E_SUCCESS;
 		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addDevice failed" : error.c_str());
 	}
-	plist_free(body);
 	plist_free(response);
 	return SID_E_SUCCESS;
 }
@@ -304,6 +323,147 @@ static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std
 	return !csr_pem->empty() && !key_pem->empty();
 }
 
+static std::string find_app_id(plist_t response, const char *identifier)
+{
+	plist_t ids = plist_dict_get_item(response, "appIds");
+	uint32_t count = ids ? plist_array_get_size(ids) : 0;
+	for (uint32_t i = 0; i < count; i++) {
+		plist_t app = plist_array_get_item(ids, i);
+		if (plist_string(app, "identifier") == identifier)
+			return plist_string(app, "appIdId");
+	}
+	return std::string();
+}
+
+extern "C" sid_error_t sid_developer_ensure_app_id(sid_developer_t *developer,
+                                                 const char *team_id, const char *identifier,
+                                                 const char *name, char **app_id_out)
+{
+	if (!developer || !team_id || !*team_id || !identifier || !*identifier || !app_id_out)
+		return sid_fail(SID_E_INVALID_ARG, "sid_developer_ensure_app_id: NULL argument");
+	*app_id_out = nullptr;
+
+	plist_t body = plist_new_dict();
+	plist_t response = nullptr;
+	std::string error;
+	if (!qh_request(developer, "ios/listAppIds", body, team_id, &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "listAppIds failed" : error.c_str());
+	}
+	plist_free(body);
+	std::string app_id_id = find_app_id(response, identifier);
+	plist_free(response);
+
+	if (app_id_id.empty()) {
+		body = plist_new_dict();
+		plist_dict_set_item(body, "identifier", plist_new_string(identifier));
+		plist_dict_set_item(body, "name", plist_new_string(name && *name ? name : identifier));
+		response = nullptr;
+		if (!qh_request(developer, "ios/addAppId", body, team_id, &response, &error)) {
+			plist_free(body);
+			return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addAppId failed" : error.c_str());
+		}
+		plist_free(body);
+		plist_t app = plist_dict_get_item(response, "appId");
+		if (app) app_id_id = plist_string(app, "appIdId");
+		plist_free(response);
+	}
+
+	if (app_id_id.empty()) {
+		/* Ask again; some answers omit the created record. */
+		body = plist_new_dict();
+		response = nullptr;
+		if (qh_request(developer, "ios/listAppIds", body, team_id, &response, &error)) {
+			app_id_id = find_app_id(response, identifier);
+			plist_free(response);
+		}
+		plist_free(body);
+	}
+	if (app_id_id.empty())
+		return sid_fail(SID_E_PROTOCOL, "portal created no App ID for %s", identifier);
+
+	*app_id_out = strdup(app_id_id.c_str());
+	return SID_E_SUCCESS;
+}
+
+extern "C" sid_error_t sid_developer_download_profile(sid_developer_t *developer,
+                                                    const char *team_id, const char *app_id_id,
+                                                    char **profile_out, size_t *profile_len)
+{
+	if (!developer || !team_id || !*team_id || !app_id_id || !*app_id_id ||
+	    !profile_out || !profile_len)
+		return sid_fail(SID_E_INVALID_ARG, "sid_developer_download_profile: NULL argument");
+	*profile_out = nullptr;
+	*profile_len = 0;
+
+	plist_t body = plist_new_dict();
+	plist_dict_set_item(body, "appIdId", plist_new_string(app_id_id));
+	plist_t response = nullptr;
+	std::string error;
+	if (!qh_request(developer, "ios/downloadTeamProvisioningProfile", body, team_id,
+	                &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "downloadTeamProvisioningProfile failed" : error.c_str());
+	}
+	plist_free(body);
+
+	plist_t profile = plist_dict_get_item(response, "provisioningProfile");
+	plist_t data = profile ? plist_dict_get_item(profile, "encodedProfile") : nullptr;
+	if (!data || plist_get_node_type(data) != PLIST_DATA) {
+		plist_free(response);
+		return sid_fail(SID_E_PROTOCOL, "portal returned no provisioning profile");
+	}
+	char *bytes = nullptr;
+	uint64_t length = 0;
+	plist_get_data_val(data, &bytes, &length);
+	plist_free(response);
+	if (!bytes || length == 0) {
+		free(bytes);
+		return sid_fail(SID_E_PROTOCOL, "portal returned an empty provisioning profile");
+	}
+	*profile_out = bytes;
+	*profile_len = static_cast<size_t>(length);
+	return SID_E_SUCCESS;
+}
+
+/* A free team allows one development certificate.  Remove the team's current
+ * ones so a new CSR can be submitted. */
+static bool revoke_development_certificates(sid_developer_t *developer,
+                                            const char *team_id, std::string *error)
+{
+	plist_t body = plist_new_dict();
+	plist_t response = nullptr;
+	if (!qh_request(developer, "ios/listAllDevelopmentCerts", body, team_id, &response, error)) {
+		plist_free(body);
+		return false;
+	}
+	plist_free(body);
+
+	plist_t certs = plist_dict_get_item(response, "certificates");
+	if (!certs) certs = plist_dict_get_item(response, "certRequests");
+	bool revoked = false;
+	uint32_t count = certs ? plist_array_get_size(certs) : 0;
+	for (uint32_t i = 0; i < count; i++) {
+		plist_t cert = plist_array_get_item(certs, i);
+		std::string serial = plist_string(cert, "serialNumber");
+		if (serial.empty()) serial = plist_string(cert, "serialNum");
+		if (serial.empty()) continue;
+
+		plist_t rbody = plist_new_dict();
+		plist_dict_set_item(rbody, "serialNumber", plist_new_string(serial.c_str()));
+		plist_t rresponse = nullptr;
+		std::string rerror;
+		if (qh_request(developer, "ios/revokeDevelopmentCert", rbody, team_id,
+		               &rresponse, &rerror)) {
+			revoked = true;
+		}
+		plist_free(rbody);
+		if (rresponse) plist_free(rresponse);
+	}
+	plist_free(response);
+	return revoked;
+}
+
 extern "C" sid_error_t sid_developer_create_certificate(sid_developer_t *developer,
                                                        const char *team_id,
                                                        const char *machine_name,
@@ -327,17 +487,67 @@ extern "C" sid_error_t sid_developer_create_certificate(sid_developer_t *develop
 	plist_dict_set_item(body, "machineName", plist_new_string(name.c_str()));
 
 	plist_t response = nullptr;
-	if (!qh_request(developer, "ios/submitDevelopmentCSR", body, team_id, &response, &error)) {
-		plist_free(body);
-		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "submitDevelopmentCSR failed" : error.c_str());
+	int64_t result_code = 0;
+	bool submitted = qh_request(developer, "ios/submitDevelopmentCSR", body, team_id,
+	                            &response, &error, &result_code);
+	/* 7460: the team already has its one development certificate. */
+	if (!submitted && result_code == 7460) {
+		std::string revoke_error;
+		if (!revoke_development_certificates(developer, team_id, &revoke_error)) {
+			plist_free(body);
+			return sid_fail(SID_E_AUTH_FAILED, "%s",
+			                revoke_error.empty() ? "could not revoke the old certificate"
+			                                     : revoke_error.c_str());
+		}
+		result_code = 0;
+		submitted = qh_request(developer, "ios/submitDevelopmentCSR", body, team_id,
+		                       &response, &error, &result_code);
 	}
 	plist_free(body);
+	if (!submitted)
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "submitDevelopmentCSR failed" : error.c_str());
 
 	plist_t cert_request = plist_dict_get_item(response, "certRequest");
 	plist_t cert_data_node = nullptr;
 	if (cert_request) cert_data_node = plist_dict_get_item(cert_request, "certificate");
 	if (!cert_data_node) cert_data_node = plist_dict_get_item(response, "certificate");
+
+	/* Apple often sends only the request record; the certificate itself then
+	 * comes from the team's development certificate list. */
+	plist_t cert_list = nullptr;
 	if (!cert_data_node || plist_get_node_type(cert_data_node) != PLIST_DATA) {
+		std::string serial;
+		if (cert_request) {
+			serial = plist_string(cert_request, "serialNumber");
+			if (serial.empty()) serial = plist_string(cert_request, "serialNum");
+		}
+		plist_t lb = plist_new_dict();
+		std::string lerror;
+		bool listed = qh_request(developer, "ios/listAllDevelopmentCerts", lb, team_id,
+		                         &cert_list, &lerror);
+		plist_free(lb);
+		if (!listed) {
+			plist_free(response);
+			return sid_fail(SID_E_AUTH_FAILED, "%s",
+			                lerror.empty() ? "could not list development certificates" : lerror.c_str());
+		}
+		plist_t certs = plist_dict_get_item(cert_list, "certificates");
+		if (!certs) certs = plist_dict_get_item(cert_list, "certRequests");
+		uint32_t n = certs ? plist_array_get_size(certs) : 0;
+		for (uint32_t i = 0; i < n && !cert_data_node; i++) {
+			plist_t item = plist_array_get_item(certs, i);
+			plist_t content = plist_dict_get_item(item, "certContent");
+			if (!content || plist_get_node_type(content) != PLIST_DATA) continue;
+			if (!serial.empty()) {
+				std::string item_serial = plist_string(item, "serialNumber");
+				if (item_serial.empty()) item_serial = plist_string(item, "serialNum");
+				if (item_serial != serial) continue;
+			}
+			cert_data_node = content;
+		}
+	}
+	if (!cert_data_node || plist_get_node_type(cert_data_node) != PLIST_DATA) {
+		if (cert_list) plist_free(cert_list);
 		plist_free(response);
 		return sid_fail(SID_E_PROTOCOL, "portal returned no certificate");
 	}
@@ -361,6 +571,7 @@ extern "C" sid_error_t sid_developer_create_certificate(sid_developer_t *develop
 		BIO_free(bio);
 		X509_free(x509);
 	}
+	if (cert_list) plist_free(cert_list);
 	plist_free(response);
 
 	if (cert_pem.empty())
