@@ -12,7 +12,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <sys/select.h>
+#endif
 
 extern "C" {
 #include <simpleidevice/common.h>
