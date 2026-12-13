@@ -49,6 +49,8 @@ extern "C" {
 #ifndef _WIN32
 #include <unistd.h>
 #include <sys/stat.h>
+#else
+#include <direct.h>
 #endif
 
 using sid::Headers;

@@ -270,7 +270,7 @@ static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std
 	EVP_PKEY_assign_RSA(pkey, rsa);
 
 	X509_REQ *req = X509_REQ_new();
-	X509_NAME *subj = X509_REQ_get_subject_name(req);
+	X509_NAME *subj = const_cast<X509_NAME *>(X509_REQ_get_subject_name(req));
 	X509_NAME_add_entry_by_txt(subj, "CN", MBSTRING_ASC,
 	                           reinterpret_cast<const unsigned char *>("Apple Development"), -1, -1, 0);
 	X509_REQ_set_pubkey(req, pkey);
