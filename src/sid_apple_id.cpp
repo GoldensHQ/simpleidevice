@@ -322,8 +322,8 @@ public:
 			headers.emplace_back("Content-Type", "application/json");
 			headers.emplace_back("Accept", "application/json");
 		} else {
-			headers.emplace_back("Content-Type", "text/x-xml-plist");
-			headers.emplace_back("Accept", "text/x-xml-plist");
+			headers.emplace_back("Content-Type", "text/xml");
+			headers.emplace_back("Accept", "text/xml");
 		}
 		headers.emplace_back("X-Mme-Client-Info", client_info_);
 		headers.emplace_back("User-Agent", user_agent_);
