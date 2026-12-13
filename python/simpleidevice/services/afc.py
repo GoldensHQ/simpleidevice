@@ -41,7 +41,9 @@ class _NativeAfcService:
     def __init__(self, device: Any, *, service: str = "com.apple.afc"):
         self._handle = c_handle()
         if isinstance(device, c_handle) or isinstance(device, int):
-            self._handle = c_handle(device)
+            # c_handle(x) rejects an existing c_void_p on CPython 3.15; keep
+            # an already-native handle as-is instead of wrapping it twice.
+            self._handle = device if isinstance(device, c_handle) else c_handle(device)
         else:
             errors.check(lib().sid_afc_new(device.handle, ctypes.byref(self._handle)))
         self.service_name = service

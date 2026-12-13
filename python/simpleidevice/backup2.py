@@ -359,8 +359,13 @@ class Mobilebackup2Service:
         options.source_udid = _bytes(source_udid)
         options.backup_directory = _bytes(backup_directory)
         options.connection = self.connection
+        # ``Device.handle`` is already a ``c_handle`` (c_void_p). Wrapping it
+        # in ``c_handle()`` a second time raises ``TypeError: cannot be
+        # converted to pointer`` on CPython 3.15 (and only worked by accident
+        # on older versions). c_void_p struct fields accept a c_void_p
+        # instance, a plain int, or None directly.
         options.device = (
-            c_handle(self._device.handle)
+            self._device.handle
             if self._device is not None and hasattr(self._device, "handle")
             else None
         )
