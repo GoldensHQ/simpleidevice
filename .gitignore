@@ -1,34 +1,64 @@
-# Build outputs
-/build/
+# === Autotools: build-time generated files ===
+# (configure, Makefile.in, aclocal.m4, config.h.in, ltmain.sh, install-sh,
+#  compile, depcomp, missing, test-driver, config.guess/sub and m4/*.m4 are
+#  distributed deliberately and must stay tracked.)
+/Makefile
+/**/Makefile
+/config.h
+/doxygen.cfg
+/src/*.pc
+/config.log
+/config.status
+/config.cache
+/stamp-h*
+/libtool
+/autom4te.cache/
+/config.h.in~
+/configure~
+/Makefile.in~
+/aclocal.m4~
+
+# === Compiler / linker output ===
 *.o
 *.lo
 *.la
+*.a
 *.so
 *.so.*
 *.dylib
 *.dll
-*.a
+*.exe
+*.dSYM/
 .libs/
 .deps/
+*.gcda
+*.gcno
+*.gcov
 
-# Autotools scratch space
-autom4te.cache/
-config.h.in~
-configure~
-config.log
-config.status
-stamp-h1
-libtool
+# === Automake test-suite output ===
+*.log
+*.trs
+/test-suite.log
+*.test
 
-# Python bytecode
+# === Python / Cython ===
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
+.eggs/
+.pytest_cache/
+build/
 dist/
 
-# macOS
+# === Editors / IDE / OS ===
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+tags
+TAGS
 
-# Freebuff
-.freebuff/project-id
-EOF
+

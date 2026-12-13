@@ -82,6 +82,17 @@ static int quit_flag = 0;
 static int passcode_requested = 0;
 static int backup_domain_changed = 0;
 static double overall_progress = 0;
+/* Highest percentage already handed to the host.
+ *
+ * A backup arrives as a series of upload batches: the device sends one
+ * DLMessageUploadFiles per batch, the engine stores that batch's payloads and
+ * only then reads the next message. The byte counter of a batch starts at 0
+ * again for every batch, so reporting it as the operation percentage made the
+ * host bar jump back to 0 once per file group and made a remaining-time
+ * estimate impossible. Only the device's own overall percentage (carried by
+ * every transfer message) covers the whole operation, so that is what the
+ * progress callback receives, and a high-water mark keeps the bar monotonic. */
+static double progress_high_water = 0;
 
 static void sid_log_printf(int level, const char *format, ...)
 {
@@ -122,6 +133,27 @@ static void sid_emit_progress(double percent)
 	if (g_options && g_options->progress) {
 		g_options->progress((uint64_t)(percent * 100.0), 10000, g_options->user);
 	}
+}
+
+/* Emits a whole-operation percentage, never a lower one than already sent.
+ *
+ * The device reports its overall progress with each transfer message, so the
+ * values are monotonic in practice; the guard also covers a stage boundary
+ * (an authentication wait, a retry) that would otherwise move the bar back
+ * and restart the host's remaining-time estimate. */
+static void sid_emit_progress_monotonic(double percent)
+{
+	if (!(percent > 0.0)) {
+		return;
+	}
+	if (percent > 100.0) {
+		percent = 100.0;
+	}
+	if (percent <= progress_high_water) {
+		return;
+	}
+	progress_high_water = percent;
+	sid_emit_progress(percent);
 }
 
 #define PRINT_VERBOSE(min_level, ...) sid_log_printf(min_level, __VA_ARGS__)
@@ -709,15 +741,6 @@ static void do_post_notification(idevice_t device, const char *notification)
 	lockdownd_client_free(lockdown);
 }
 
-static void print_progress_real(double progress, int flush)
-{
-	(void)flush;
-	if (progress > 0.0) {
-		overall_progress = progress;
-	}
-	sid_emit_progress(progress);
-}
-
 static void print_progress(uint64_t current, uint64_t total)
 {
 	double progress;
@@ -726,7 +749,10 @@ static void print_progress(uint64_t current, uint64_t total)
 		return;
 	}
 	progress = ((double)current / (double)total) * 100.0;
-	print_progress_real(progress, 0);
+	/* `current`/`total` are the bytes of ONE upload batch, not of the backup:
+	 * this is transfer detail for the log only. The percentage the host shows
+	 * comes from the device's overall value (overall_progress). */
+	PRINT_VERBOSE(2, "Receiving batch: %.1f%%\n", progress);
 }
 
 static void mb2_set_overall_progress(double progress)
@@ -1544,6 +1570,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	passcode_requested = 0;
 	backup_domain_changed = 0;
 	overall_progress = 0;
+	progress_high_water = 0;
 	sid_record_device_error(NULL);
 
 	switch (options->command) {
@@ -2412,7 +2439,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			if (overall_progress >= 100.0F) {
 				progress_finished = 1;
 			}
-			sid_emit_progress(overall_progress);
+			sid_emit_progress_monotonic(overall_progress);
 		}
 
 files_out:
@@ -2449,6 +2476,9 @@ files_out:
 		sid_log_printf(1, "Received %d files from device.\n", file_count);
 		if (operation_ok && mb2_status_check_snapshot_state(backup_directory, udid, "finished")) {
 			sid_log_printf(1, "Backup Successful.\n");
+			/* The device's last report is usually a little under 100 (it is
+			 * sent before the final batch); close the bar on success. */
+			sid_emit_progress_monotonic(100.0);
 		} else {
 			if (sid_cancelled()) {
 				sid_log_printf(1, "Backup Aborted.\n");
