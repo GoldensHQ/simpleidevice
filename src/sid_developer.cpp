@@ -195,8 +195,9 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	if (result_code_out) *result_code_out = result_code;
 	/* Some responses nest resultCode inside; check top-level only. */
 	if (result_code != 0) {
-		std::string msg = plist_string(root, "resultString");
-		if (msg.empty()) msg = plist_string(root, "userString");
+		/* Prefer userString (the specific reason) over the generic resultString. */
+		std::string msg = plist_string(root, "userString");
+		if (msg.empty()) msg = plist_string(root, "resultString");
 		if (error) *error = (msg.empty() ? "developer portal error " : msg + " ") +
 		                    "(" + std::to_string(result_code) + ")";
 		plist_free(root);
@@ -252,12 +253,32 @@ extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
 	if (!developer || !team_id || !*team_id || !udid || !*udid)
 		return sid_fail(SID_E_INVALID_ARG, "sid_developer_register_device: NULL argument");
 	std::string device_name = name && *name ? name : "iPhone";
-	std::string plat = platform && *platform ? platform : "ios";
+	/* platform is ignored in the body (isideload puts it only in the URL path). */
+
+	/* First check whether the device is already registered (isideload style). */
+	{
+		plist_t body = plist_new_dict();
+		plist_t response = nullptr;
+		std::string error;
+		if (qh_request(developer, "ios/listDevices", body, team_id, &response, &error)) {
+			plist_t devices = plist_dict_get_item(response, "devices");
+			uint32_t count = devices ? plist_array_get_size(devices) : 0;
+			for (uint32_t i = 0; i < count; i++) {
+				plist_t d = plist_array_get_item(devices, i);
+				if (plist_string(d, "deviceNumber") == udid) {
+					plist_free(body);
+					plist_free(response);
+					return SID_E_SUCCESS;
+				}
+			}
+		}
+		plist_free(body);
+		if (response) plist_free(response);
+	}
 
 	plist_t body = plist_new_dict();
 	plist_dict_set_item(body, "deviceNumber", plist_new_string(udid));
 	plist_dict_set_item(body, "name", plist_new_string(device_name.c_str()));
-	plist_dict_set_item(body, "DTDK_Platform", plist_new_string(plat.c_str()));
 
 	plist_t response = nullptr;
 	std::string error;
@@ -266,12 +287,16 @@ extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
 	                        &result_code);
 	plist_free(body);
 	if (!added) {
-		/* Registering an already registered device is not an error. */
-		if (result_code == 35 && error.find("already exists") != std::string::npos)
+		/* Registering an already registered device is not an error. Apple's
+		 * wording varies ("already exists" / "already registered"), so treat
+		 * any resultCode 35 that indicates a duplicate as success. */
+		std::string lower = error;
+		for (char &c : lower) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+		if (result_code == 35 && (lower.find("already") != std::string::npos))
 			return SID_E_SUCCESS;
 		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addDevice failed" : error.c_str());
 	}
-	plist_free(response);
+	if (response) plist_free(response);
 	return SID_E_SUCCESS;
 }
 
@@ -335,7 +360,21 @@ static std::string find_app_id(plist_t response, const char *identifier)
 	return std::string();
 }
 
-extern "C" sid_error_t sid_developer_ensure_app_id(sid_developer_t *developer,
+static std::string normalize_app_name(const char *name)
+{
+	std::string result;
+	if (name) {
+		for (const char *p = name; *p; p++) {
+			unsigned char c = static_cast<unsigned char>(*p);
+			if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+				result.push_back(static_cast<char>(c));
+		}
+	}
+	if (result.empty()) result = "App";
+	return result;
+}
+
+	extern "C" sid_error_t sid_developer_ensure_app_id(sid_developer_t *developer,
                                                  const char *team_id, const char *identifier,
                                                  const char *name, char **app_id_out)
 {
@@ -343,41 +382,61 @@ extern "C" sid_error_t sid_developer_ensure_app_id(sid_developer_t *developer,
 		return sid_fail(SID_E_INVALID_ARG, "sid_developer_ensure_app_id: NULL argument");
 	*app_id_out = nullptr;
 
-	plist_t body = plist_new_dict();
-	plist_t response = nullptr;
-	std::string error;
-	if (!qh_request(developer, "ios/listAppIds", body, team_id, &response, &error)) {
-		plist_free(body);
-		return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "listAppIds failed" : error.c_str());
-	}
-	plist_free(body);
-	std::string app_id_id = find_app_id(response, identifier);
-	plist_free(response);
+	std::string normalized_name = normalize_app_name(name && *name ? name : identifier);
 
-	if (app_id_id.empty()) {
-		body = plist_new_dict();
-		plist_dict_set_item(body, "identifier", plist_new_string(identifier));
-		plist_dict_set_item(body, "name", plist_new_string(name && *name ? name : identifier));
-		response = nullptr;
-		if (!qh_request(developer, "ios/addAppId", body, team_id, &response, &error)) {
-			plist_free(body);
-			return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addAppId failed" : error.c_str());
+	std::string app_id_id;
+	/* First pass: list and find. */
+	{
+		plist_t body = plist_new_dict();
+		plist_t response = nullptr;
+		std::string error;
+		if (qh_request(developer, "ios/listAppIds", body, team_id, &response, &error)) {
+			app_id_id = find_app_id(response, identifier);
 		}
 		plist_free(body);
-		plist_t app = plist_dict_get_item(response, "appId");
-		if (app) app_id_id = plist_string(app, "appIdId");
-		plist_free(response);
+		if (response) plist_free(response);
+	}
+
+	if (app_id_id.empty()) {
+		plist_t body = plist_new_dict();
+		plist_dict_set_item(body, "identifier", plist_new_string(identifier));
+		plist_dict_set_item(body, "name", plist_new_string(normalized_name.c_str()));
+		plist_t response = nullptr;
+		std::string error;
+		int64_t result_code = 0;
+		bool added = qh_request(developer, "ios/addAppId", body, team_id, &response, &error,
+		                        &result_code);
+		plist_free(body);
+		if (!added) {
+			/* Re-list in case the id already existed (9401 / 35). */
+			plist_t b2 = plist_new_dict();
+			plist_t r2 = nullptr;
+			std::string e2;
+			if (qh_request(developer, "ios/listAppIds", b2, team_id, &r2, &e2)) {
+				app_id_id = find_app_id(r2, identifier);
+			}
+			plist_free(b2);
+			if (r2) plist_free(r2);
+			if (app_id_id.empty()) {
+				return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "addAppId failed" : error.c_str());
+			}
+		} else {
+			plist_t app = response ? plist_dict_get_item(response, "appId") : nullptr;
+			if (app) app_id_id = plist_string(app, "appIdId");
+			if (response) plist_free(response);
+		}
 	}
 
 	if (app_id_id.empty()) {
 		/* Ask again; some answers omit the created record. */
-		body = plist_new_dict();
-		response = nullptr;
+		plist_t body = plist_new_dict();
+		plist_t response = nullptr;
+		std::string error;
 		if (qh_request(developer, "ios/listAppIds", body, team_id, &response, &error)) {
 			app_id_id = find_app_id(response, identifier);
-			plist_free(response);
 		}
 		plist_free(body);
+		if (response) plist_free(response);
 	}
 	if (app_id_id.empty())
 		return sid_fail(SID_E_PROTOCOL, "portal created no App ID for %s", identifier);
