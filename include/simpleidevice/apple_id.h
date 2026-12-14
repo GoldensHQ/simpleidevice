@@ -39,7 +39,9 @@ typedef struct sid_anisette_server {
 /**
  * Fetches https://raw.githubusercontent.com/SideStore/anisette-servers/...
  * and its GitHub Pages mirror.  Unsupported (kind 1) and duplicate entries
- * are omitted.  Set SID_ANISETTE_SERVERS_URL to override the list location.
+ * are omitted.  Set SID_ANISETTE_SERVERS_URL to override the list location, or
+ * SID_ANISETTE_SERVER (also SID_ANISETTE_SERVER_URL, ALTSERVER_ANISETTE_SERVER,
+ * ANISSETTE_SERVER) to force one server or a comma-separated list of servers.
  */
 SIMPLEIDEVICE_API sid_error_t sid_anisette_fetch_servers(
                                 sid_anisette_server_t **servers, size_t *count);

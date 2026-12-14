@@ -464,6 +464,36 @@ struct sid_anisette {
 		if (xdg && *xdg) state_path = std::string(xdg) + "/simpleidevice/anisette_state.json";
 		else if (home && *home) state_path = std::string(home) + "/.simpleidevice/anisette_state.json";
 		else state_path = "anisette_state.json";
+
+		/* Allow forcing an Anisette server (or a comma-separated list of
+		   servers) through the environment, so callers do not have to use
+		   sid_anisette_set_urls() explicitly. */
+		const char* forced = getenv("SID_ANISETTE_SERVER");
+		if (!forced || !*forced) forced = getenv("SID_ANISETTE_SERVER_URL");
+		if (!forced || !*forced) forced = getenv("ALTSERVER_ANISETTE_SERVER");
+		if (!forced || !*forced) forced = getenv("ANISSETTE_SERVER");
+		if (forced && *forced) {
+			std::string value(forced);
+			size_t start = 0;
+			while (start < value.size()) {
+				size_t comma = value.find(',', start);
+				if (comma == std::string::npos) comma = value.size();
+				std::string address = value.substr(start, comma - start);
+				/* trim whitespace */
+				while (!address.empty() && (address.front() == ' ' || address.front() == '\t')) address.erase(address.begin());
+				while (!address.empty() && (address.back() == ' ' || address.back() == '\t')) address.pop_back();
+				while (!address.empty() && address.back() == '/') address.pop_back();
+				if (!address.empty() &&
+				    (address.compare(0, 8, "https://") == 0 || address.compare(0, 7, "http://") == 0)) {
+					sid_anisette_server_t server;
+					server.name = strdup(address.c_str());
+					server.address = strdup(address.c_str());
+					server.kind = 0;
+					servers.push_back(server);
+				}
+				start = comma + 1;
+			}
+		}
 	}
 	~sid_anisette() { if (headers) plist_free(headers); }
 };
@@ -1012,6 +1042,12 @@ extern "C" sid_error_t sid_anisette_set_urls(sid_anisette_t* anisette,
 extern "C" sid_error_t sid_anisette_load_servers(sid_anisette_t* anisette)
 {
 	if (!anisette) return sid_fail(SID_E_INVALID_ARG, "sid_anisette_load_servers: NULL argument");
+	/* Respect an environment-forced server list: do not overwrite it. */
+	const char* forced = getenv("SID_ANISETTE_SERVER");
+	if (!forced || !*forced) forced = getenv("SID_ANISETTE_SERVER_URL");
+	if (!forced || !*forced) forced = getenv("ALTSERVER_ANISETTE_SERVER");
+	if (!forced || !*forced) forced = getenv("ANISSETTE_SERVER");
+	if (forced && *forced && !anisette->servers.empty()) return SID_E_SUCCESS;
 	sid_anisette_server_t* servers = nullptr;
 	size_t count = 0;
 	sid_error_t result = sid_anisette_fetch_servers(&servers, &count);

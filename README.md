@@ -265,9 +265,12 @@ sid_anisette_free(anisette);
 Use `sid_anisette_fetch_servers()` to display the servers available from
 https://github.com/SideStore/anisette-servers, or
 `sid_anisette_set_urls()` to pin your own server(s).  Set
-`SID_ANISETTE_SERVERS_URL` to use a different server-list repository.  The
-provisioning identity is cached at `~/.simpleidevice/anisette_state.json`
-(override with `sid_anisette_set_state_path()`).
+`SID_ANISETTE_SERVERS_URL` to use a different server-list repository, or set
+`SID_ANISETTE_SERVER` (also `SID_ANISETTE_SERVER_URL`, `ALTSERVER_ANISETTE_SERVER`,
+or `ANISSETTE_SERVER`) to force one server (or a comma-separated list of
+servers) without changing code.  The provisioning identity is cached at
+`~/.simpleidevice/anisette_state.json` (override with
+`sid_anisette_set_state_path()`).
 
 GrandSlam (`gsa.apple.com`, with `gsd.apple.com` as a fallback) is used for the
 Apple ID endpoints; set `SID_GSA_HOST` to pin one host explicitly.  Both
