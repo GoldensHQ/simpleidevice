@@ -62,3 +62,7 @@ tags
 TAGS
 
 
+
+# === Swift Package Manager ===
+.build/
+.swiftpm/

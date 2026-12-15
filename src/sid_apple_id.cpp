@@ -604,6 +604,10 @@ static bool anisette_client_info(sid_anisette_t* anisette, size_t index,
 	}
 	*info = value.get("client_info").as_string();
 	*agent = value.get("user_agent").as_string();
+	// Apple's GSA edge rejects client info that names its OS "macOS;" (HTTP 503).
+	// Normalize it to the "Mac OS X;" spelling that Apple's own frameworks use.
+	size_t pos = info->find("<macOS;");
+	if (pos != std::string::npos) info->replace(pos, 7, "<Mac OS X;");
 	if (info->empty() || agent->empty()) {
 		if (error) *error = "anisette client_info is incomplete";
 		return false;

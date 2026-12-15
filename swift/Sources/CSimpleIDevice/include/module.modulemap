@@ -1,0 +1,4 @@
+module CSimpleIDevice {
+    umbrella header "simpleidevice_shim.h"
+    export *
+}

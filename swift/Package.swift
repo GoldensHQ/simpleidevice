@@ -1,0 +1,40 @@
+// swift-tools-version: 5.9
+import PackageDescription
+import Foundation
+
+let packageDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let repositoryRoot = packageDirectory.deletingLastPathComponent()
+let includeDirectory = repositoryRoot.appendingPathComponent("include").path
+let defaultLibraryDirectory = repositoryRoot.appendingPathComponent("src/.libs").path
+let libraryDirectory = ProcessInfo.processInfo.environment["SIMPLEIDEVICE_LIBRARY_DIR"]
+    ?? defaultLibraryDirectory
+
+let package = Package(
+    name: "SimpleIDevice",
+    products: [
+        .library(name: "SimpleIDevice", targets: ["SimpleIDevice"]),
+    ],
+    targets: [
+        .target(
+            name: "CSimpleIDevice",
+            path: "Sources/CSimpleIDevice",
+            publicHeadersPath: "include",
+            cSettings: [
+                .unsafeFlags(["-I\(includeDirectory)"]),
+            ]
+        ),
+        .target(
+            name: "SimpleIDevice",
+            dependencies: ["CSimpleIDevice"],
+            path: "Sources/SimpleIDevice",
+            swiftSettings: [
+                .unsafeFlags(["-Xcc", "-I\(includeDirectory)"]),
+            ],
+            linkerSettings: [
+                .linkedLibrary("imobiledevice-1.0"),
+                .linkedLibrary("plist-2.0"),
+                .unsafeFlags(["-L\(libraryDirectory)", "-Xlinker", "-rpath", "-Xlinker", libraryDirectory]),
+            ]
+        ),
+    ]
+)
