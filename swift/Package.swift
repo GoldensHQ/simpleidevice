@@ -5,6 +5,8 @@ import Foundation
 let packageDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let repositoryRoot = packageDirectory.deletingLastPathComponent()
 let includeDirectory = repositoryRoot.appendingPathComponent("include").path
+let libplistIncludeDirectory = repositoryRoot.deletingLastPathComponent()
+    .appendingPathComponent("libplist/include").path
 let defaultLibraryDirectory = repositoryRoot.appendingPathComponent("src/.libs").path
 let libraryDirectory = ProcessInfo.processInfo.environment["SIMPLEIDEVICE_LIBRARY_DIR"]
     ?? defaultLibraryDirectory
@@ -18,9 +20,10 @@ let package = Package(
         .target(
             name: "CSimpleIDevice",
             path: "Sources/CSimpleIDevice",
+            sources: ["shim.c"],
             publicHeadersPath: "include",
             cSettings: [
-                .unsafeFlags(["-I\(includeDirectory)"]),
+                .unsafeFlags(["-I\(includeDirectory)", "-I\(libplistIncludeDirectory)"]),
             ]
         ),
         .target(
@@ -28,7 +31,7 @@ let package = Package(
             dependencies: ["CSimpleIDevice"],
             path: "Sources/SimpleIDevice",
             swiftSettings: [
-                .unsafeFlags(["-Xcc", "-I\(includeDirectory)"]),
+                .unsafeFlags(["-Xcc", "-I\(includeDirectory)", "-I\(libplistIncludeDirectory)"]),
             ],
             linkerSettings: [
                 .linkedLibrary("imobiledevice-1.0"),

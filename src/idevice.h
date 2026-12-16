@@ -81,6 +81,13 @@ struct ssl_data_private {
 };
 typedef struct ssl_data_private *ssl_data_t;
 
+struct idevice_custom_ops {
+	int (*connect)(void *ctx, uint16_t port, void **connection_ctx);
+	long (*read)(void *connection_ctx, char *buffer, size_t length);
+	int (*write)(void *connection_ctx, const char *buffer, size_t length);
+	void (*close)(void *connection_ctx);
+};
+
 struct idevice_connection_private {
 	idevice_t device;
 	enum idevice_connection_type type;
@@ -88,6 +95,8 @@ struct idevice_connection_private {
 	ssl_data_t ssl_data;
 	unsigned int ssl_recv_timeout;
 	idevice_error_t status;
+	void *custom_ctx;
+	const struct idevice_custom_ops *custom_ops;
 };
 
 struct idevice_private {
@@ -97,6 +106,13 @@ struct idevice_private {
 	void *conn_data;
 	int version;
 	int device_class;
+	plist_t pair_record;
+	void *custom_data;
+	const struct idevice_custom_ops *custom_ops;
 };
+
+void idevice_set_custom_transport(idevice_t device, const struct idevice_custom_ops *ops, void *ctx);
+void idevice_set_pair_record(idevice_t device, plist_t pair_record);
+userpref_error_t idevice_get_pair_record(idevice_t device, plist_t *pair_record);
 
 #endif

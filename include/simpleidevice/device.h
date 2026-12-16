@@ -14,6 +14,7 @@ extern "C" {
 #endif
 
 #include <simpleidevice/common.h>
+#include <simpleidevice/tunnel.h>
 
 /** A snapshot of the devices currently known to usbmuxd. */
 typedef struct sid_device_list sid_device_list_t;
@@ -61,6 +62,27 @@ SIMPLEIDEVICE_API size_t sid_device_list_find(const sid_device_list_t *list,
 SIMPLEIDEVICE_API sid_error_t sid_device_new(sid_device_t **device,
                                              const char *udid,
                                              sid_connection_t connection);
+
+/**
+ * Opens a device through a RemotePairing tunnel (iOS 17+).
+ *
+ * Performs the RemoteXPC/RSD handshake over @p tunnel. The tunnel is consumed
+ * whether this call succeeds or fails.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_device_new_rsd(sid_tunnel_t *tunnel,
+                                                 sid_device_t **device);
+
+/**
+ * Opens a network device using the classic lockdownd protocol over TCP.
+ *
+ * @param host       device IP or host name
+ * @param port       lockdownd port (usually 62078)
+ * @param pair_record classic lockdownd pair record used for the TLS handshake
+ */
+SIMPLEIDEVICE_API sid_error_t sid_device_new_tcp(const char *host,
+                                                 uint16_t port,
+                                                 const sid_pair_record_t *pair_record,
+                                                 sid_device_t **device);
 
 /** Frees a device. NULL is ignored. */
 SIMPLEIDEVICE_API void sid_device_free(sid_device_t *device);

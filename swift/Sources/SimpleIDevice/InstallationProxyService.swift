@@ -72,6 +72,19 @@ public final class InstallationProxyService: ClosedByDevice {
         }
     }
 
+    /// Installs a device-side package path with explicit ClientOptions.
+    public func install(packagePath: String, options: PlistValue?, log: LogHandler? = nil) throws {
+        let handle = try rawHandle
+        var node: plist_t? = nil
+        if let options {
+            node = try options.toPlist()
+        }
+        defer { if let node { plist_free(node) } }
+        try runWithLog(log) { callback, user in
+            try sidCheck(sid_instproxy_install_with_options(handle, packagePath, node, callback, user))
+        }
+    }
+
     public func upgrade(packagePath: String, log: LogHandler? = nil) throws {
         let handle = try rawHandle
         try runWithLog(log) { callback, user in

@@ -1,14 +1,17 @@
-"""Remote pairing (RemotePairing tunnel + lockdownd pair setup).
+"""Remote pairing (RemotePairing tunnel + wireless pairing).
 
-The native ``sid_*`` library does not export the RemotePairing transport, so
-the host-side pairing service is not available.  ``lockdown_session`` still
-works; only the mobile-helper pairing export is disabled (it raises a clear
-``NotImplementedError`` at construction).
+The native backend implements the RemotePairing transport (pair-verify,
+SRP pair-setup, TLS-PSK CDTunnel and the user-space TCP stack).  Use
+:mod:`simpleidevice.pairing` for pairing exchanges and
+:class:`RemotePairingTunnel` for an established tunnel.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
+
+from ..pairing import RemotePairingPairing
+from ..tunnel import Tunnel
 
 
 class PairConsentResult:
@@ -27,9 +30,9 @@ class RPPairingPacketData:
 
 
 def create_tun_device(interface_name: str = "utun0") -> int:
-    """Creates a (placeholder) TUN device handle."""
+    """The native backend uses a user-space TCP stack, not a TUN device."""
     raise NotImplementedError(
-        "simpleidevice: remote pairing tunnel devices are not implemented"
+        "simpleidevice: tunnels are user-space; use RemotePairingTunnel"
     )
 
 
@@ -38,8 +41,8 @@ class RemotePairingLockdownService:
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         raise NotImplementedError(
-            "simpleidevice: RemotePairingLockdownService is not implemented "
-            "(the native backend has no RemotePairing transport yet)"
+            "simpleidevice: use simpleidevice.pairing.pair_network or "
+            "pairable_host_accept for wireless pairing"
         )
 
     @classmethod
@@ -48,10 +51,40 @@ class RemotePairingLockdownService:
 
 
 class RemotePairingTunnel:
-    """Async tunnel transport for pairing."""
+    """RemotePairing tunnel to a device's RSD network."""
 
-    def __init__(self) -> None:
-        raise NotImplementedError("simpleidevice: RemotePairingTunnel is not implemented")
+    def __init__(
+        self,
+        host: Any = None,
+        port: int = 49152,
+        pairing: Optional[RemotePairingPairing] = None,
+        timeout_ms: int = 10000,
+    ) -> None:
+        if isinstance(host, Tunnel):
+            self._tunnel = host
+        elif host is None:
+            raise ValueError("host is required")
+        elif pairing is None:
+            raise ValueError("pairing is required")
+        else:
+            self._tunnel = Tunnel.create_rppairing(host, port, pairing, timeout_ms)
+
+    @property
+    def rsd_port(self) -> int:
+        return self._tunnel.rsd_port
+
+    @property
+    def handle(self) -> Any:
+        return self._tunnel.handle
+
+    def close(self) -> None:
+        self._tunnel.close()
+
+    def __enter__(self) -> "RemotePairingTunnel":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
 
 __all__ = [

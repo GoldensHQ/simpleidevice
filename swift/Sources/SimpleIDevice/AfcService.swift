@@ -2,6 +2,21 @@ import CSimpleIDevice
 import Foundation
 
 /// Metadata for one device file.
+public struct AfcDeviceInfo: Equatable, Sendable {
+    public let model: String
+    public let totalBytes: UInt64
+    public let freeBytes: UInt64
+    public let blockSize: UInt64
+
+    public init(model: String, totalBytes: UInt64, freeBytes: UInt64, blockSize: UInt64) {
+        self.model = model
+        self.totalBytes = totalBytes
+        self.freeBytes = freeBytes
+        self.blockSize = blockSize
+    }
+}
+
+/// Metadata for one device file.
 public struct AfcFileInfo: Equatable, Sendable {
     public let isDir: Bool
     public let size: UInt64
@@ -152,6 +167,74 @@ open class AfcService: ClosedByDevice {
         var exists: Int32 = 0
         try sidCheck(sid_afc_exists(try rawHandle, path, &exists))
         return exists != 0
+    }
+
+    /// Reads the symlink target for a path, or nil when it is not a link.
+    public func linkTarget(_ path: String) throws -> String? {
+        var raw: UnsafeMutablePointer<CChar>? = nil
+        try sidCheck(sid_afc_get_link_target(try rawHandle, path, &raw))
+        guard let raw else { return nil }
+        return takeSIDString(raw)
+    }
+
+    /// Reads volume information (Model, FSTotalBytes, FSFreeBytes, FSBlockSize).
+    public func deviceInfo() throws -> AfcDeviceInfo {
+        var info = sid_afc_device_info_t()
+        try sidCheck(sid_afc_get_device_info(try rawHandle, &info))
+        defer { sid_afc_device_info_free(&info) }
+        return AfcDeviceInfo(
+            model: info.model.map { String(cString: $0) } ?? "",
+            totalBytes: info.total_bytes,
+            freeBytes: info.free_bytes,
+            blockSize: info.block_size
+        )
+    }
+
+    // MARK: - Streaming files
+
+    /// Opens a streaming file handle. mode 1 = read, 4 = write/truncate.
+    public func streamOpen(_ path: String, writable: Bool) throws -> UInt64 {
+        var handle: UInt64 = 0
+        try sidCheck(sid_afc_stream_open(try rawHandle, path, writable ? 4 : 1, &handle))
+        return handle
+    }
+
+    /// Reads one chunk from an open streaming handle; empty Data means EOF.
+    public func streamRead(_ handle: UInt64, maxLength: Int) throws -> Data {
+        guard maxLength > 0 else { return Data() }
+        let service = try rawHandle
+        var buffer = [UInt8](repeating: 0, count: maxLength)
+        var received: UInt32 = 0
+        try buffer.withUnsafeMutableBytes { raw in
+            try sidCheck(sid_afc_stream_read(service, handle, raw.baseAddress, UInt32(maxLength), &received))
+        }
+        return Data(buffer.prefix(Int(received)))
+    }
+
+    /// Writes all bytes of `data` to an open streaming handle.
+    public func streamWrite(_ handle: UInt64, data: Data) throws -> Int {
+        guard !data.isEmpty else { return 0 }
+        let service = try rawHandle
+        var offset = 0
+        while offset < data.count {
+            let chunkLength = min(data.count - offset, 1 << 20)
+            var written: UInt32 = 0
+            try data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                try sidCheck(sid_afc_stream_write(service, handle,
+                                                  base.advanced(by: offset),
+                                                  UInt32(chunkLength), &written))
+            }
+            guard written > 0 else {
+                throw SimpleIDeviceError(code: SID_E_IO, message: "short write to AFC stream")
+            }
+            offset += Int(written)
+        }
+        return offset
+    }
+
+    public func streamClose(_ handle: UInt64) throws {
+        try sidCheck(sid_afc_stream_close(try rawHandle, handle))
     }
 
     // MARK: - Recursive transfers

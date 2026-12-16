@@ -75,6 +75,8 @@ public struct Backup2Options {
     public var removeItems: Bool = false
     public var skipApps: Bool = false
     public var verbose: Bool = false
+    /// Optional FactoryInfo dictionary for BACKUP; replaces the generated one.
+    public var factoryInfo: PlistValue?
     /// Called once per payload; return true to store the file, false to drop it.
     public var filter: ((_ fileName: String, _ deviceName: String) -> Bool)?
     public var progress: ProgressHandler?
@@ -109,6 +111,12 @@ public enum Backup2 {
         c.skip_apps = options.skipApps ? 1 : 0
         c.verbose = options.verbose ? 1 : 0
         c.cancel = options.cancel?.rawPointer
+        var factoryNode: plist_t? = nil
+        if let factoryInfo = options.factoryInfo {
+            factoryNode = try factoryInfo.toPlist()
+            c.factory_info = factoryNode
+        }
+        defer { if let factoryNode { plist_free(factoryNode) } }
 
         var keepAlive: [AnyObject] = []
         if let filter = options.filter {

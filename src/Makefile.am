@@ -96,6 +96,21 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_screenshot.c \
 	sid_syslog.c \
 	sid_notification_proxy.c \
+	sid_misagent.c \
+	sid_mounter.c \
+	sid_heartbeat.c \
+	sid_debugserver.c \
+	sid_crypto.c \
+	sid_pairing.c \
+	sid_log.c \
+	sid_stream.c \
+	sid_wirejson.c \
+	sid_tcpstack.c \
+	sid_tunnel.c \
+	sid_srp6a.c sid_srp6a.h \
+	sid_rppair.c \
+	sid_xpc.c \
+	sid_rsd.c \
 	sid_zsign.cpp \
 	sid_json.cpp sid_json.h \
 	sid_http.cpp sid_http.h \

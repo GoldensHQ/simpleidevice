@@ -6,7 +6,15 @@
  * LGPL-2.1-or-later.
  */
 
+#include "idevice.h"
 #include "sid_internal.h"
+#include "sid_rsd.h"
+#include "sid_tunnel.h"
+
+#include <netdb.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <sys/socket.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -205,8 +213,141 @@ void sid_device_free(sid_device_t *device)
 	if (device->native) {
 		idevice_free(device->native);
 	}
+	if (device->rsd) {
+		sid_rsd_free((sid_rsd_t *)device->rsd);
+	}
 	free(device->udid);
 	free(device);
+}
+
+sid_error_t sid_device_new_rsd(sid_tunnel_t *tunnel, sid_device_t **device)
+{
+	sid_device_t *result;
+	sid_rsd_t *rsd = NULL;
+	sid_error_t error;
+	idevice_t native;
+	const char *udid;
+	const char *product_type;
+
+	if (!tunnel || !device) {
+		if (tunnel) {
+			sid_tunnel_free(tunnel);
+		}
+		return sid_fail(SID_E_INVALID_ARG, "sid_device_new_rsd: invalid argument");
+	}
+	*device = NULL;
+	error = sid_rsd_connect(tunnel, &rsd);
+	if (error != SID_E_SUCCESS) {
+		sid_tunnel_free(tunnel);
+		return error;
+	}
+	udid = sid_rsd_udid(rsd);
+	product_type = sid_rsd_product_type(rsd);
+	result = (sid_device_t *)calloc(1, sizeof(struct sid_device));
+	if (!result) {
+		sid_rsd_free(rsd);
+		return sid_fail(SID_E_NO_MEMORY, "device allocation failed");
+	}
+	native = (idevice_t)calloc(1, sizeof(struct idevice_private));
+	if (!native) {
+		sid_rsd_free(rsd);
+		free(result);
+		return sid_fail(SID_E_NO_MEMORY, "native device allocation failed");
+	}
+	result->udid = strdup(udid ? udid : "");
+	native->udid = strdup(udid ? udid : "");
+	if (!result->udid || !native->udid) {
+		free(result->udid);
+		free(native->udid);
+		free(native);
+		sid_rsd_free(rsd);
+		free(result);
+		return sid_fail(SID_E_NO_MEMORY, "device UDID allocation failed");
+	}
+	if (product_type && strstr(product_type, "iPhone")) {
+		native->device_class = DEVICE_CLASS_IPHONE;
+	} else if (product_type && strstr(product_type, "iPad")) {
+		native->device_class = DEVICE_CLASS_IPAD;
+	} else if (product_type && strstr(product_type, "iPod")) {
+		native->device_class = DEVICE_CLASS_IPOD;
+	} else if (product_type && strstr(product_type, "Watch")) {
+		native->device_class = DEVICE_CLASS_WATCH;
+	} else if (product_type && strstr(product_type, "AppleTV")) {
+		native->device_class = DEVICE_CLASS_APPLETV;
+	} else {
+		native->device_class = DEVICE_CLASS_UNKNOWN;
+	}
+	native->conn_type = CONNECTION_USBMUXD;
+	native->version = IDEVICE_DEVICE_VERSION(17, 0, 0);
+	idevice_set_custom_transport(native, sid_rsd_custom_ops(), rsd);
+	result->native = native;
+	result->connection = SID_CONNECTION_NETWORK;
+	result->rsd = rsd;
+	*device = result;
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_device_new_tcp(const char *host,
+                               uint16_t port,
+                               const sid_pair_record_t *pair_record,
+                               sid_device_t **device)
+{
+	sid_device_t *result;
+	idevice_t native;
+	struct addrinfo hints;
+	struct addrinfo *results = NULL;
+	struct sockaddr_storage storage;
+	size_t addrlen;
+	char port_text[16];
+	plist_t record;
+
+	if (!host || !device || port == 0) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_device_new_tcp: invalid argument");
+	}
+	*device = NULL;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	snprintf(port_text, sizeof(port_text), "%u", (unsigned)port);
+	if (getaddrinfo(host, port_text, &hints, &results) != 0 || !results) {
+		return sid_fail(SID_E_CONNECTION, "could not resolve %s", host);
+	}
+	memcpy(&storage, results->ai_addr, results->ai_addrlen);
+	addrlen = results->ai_addrlen;
+	freeaddrinfo(results);
+
+	result = (sid_device_t *)calloc(1, sizeof(struct sid_device));
+	native = (idevice_t)calloc(1, sizeof(struct idevice_private));
+	if (!result || !native) {
+		free(result);
+		free(native);
+		return sid_fail(SID_E_NO_MEMORY, "device allocation failed");
+	}
+	native->udid = strdup("");
+	result->udid = strdup("");
+	native->conn_data = malloc(addrlen);
+	if (!native->udid || !result->udid || !native->conn_data) {
+		free(native->udid);
+		free(result->udid);
+		free(native->conn_data);
+		free(native);
+		free(result);
+		return sid_fail(SID_E_NO_MEMORY, "device allocation failed");
+	}
+	memcpy(native->conn_data, &storage, addrlen);
+	native->conn_type = CONNECTION_NETWORK;
+	native->version = 0;
+	native->device_class = 0;
+	if (pair_record) {
+		record = sid_pair_record_plist(pair_record);
+		if (record) {
+			idevice_set_pair_record(native, record);
+		}
+	}
+	result->native = native;
+	result->connection = SID_CONNECTION_NETWORK;
+	*device = result;
+	return SID_E_SUCCESS;
 }
 
 const char *sid_device_udid(const sid_device_t *device)
@@ -231,6 +372,9 @@ sid_error_t sid_device_ensure_lockdown(sid_device_t *device)
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	if (device->rsd) {
+		return SID_E_SUCCESS;
+	}
 	if (device->lockdown) {
 		return SID_E_SUCCESS;
 	}
@@ -251,6 +395,9 @@ sid_error_t sid_device_ensure_lockdown_raw(sid_device_t *device)
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	if (device->rsd) {
+		return SID_E_SUCCESS;
+	}
 	if (device->lockdown) {
 		return SID_E_SUCCESS;
 	}
@@ -262,6 +409,36 @@ sid_error_t sid_device_ensure_lockdown_raw(sid_device_t *device)
 		                lockdownd_strerror(error), (int)error);
 	}
 	return SID_E_SUCCESS;
+}
+
+static const char *rsd_service_for_identifier(const char *identifier)
+{
+	static const struct {
+		const char *classic;
+		const char *rsd;
+	} mapping[] = {
+		{ AFC_SERVICE_NAME, "com.apple.afc.shim.remote" },
+		{ "com.apple.mobile.installation_proxy", "com.apple.mobile.installation_proxy.shim.remote" },
+		{ "com.apple.mobile.house_arrest", "com.apple.mobile.house_arrest.shim.remote" },
+		{ "com.apple.mobile.diagnostics_relay", "com.apple.mobile.diagnostics_relay.shim.remote" },
+		{ "com.apple.springboardservices", "com.apple.springboardservices.shim.remote" },
+		{ "com.apple.mobile.screenshotr", "com.apple.mobile.screenshotr.shim.remote" },
+		{ "com.apple.syslog_relay", "com.apple.syslog_relay.shim.remote" },
+		{ "com.apple.mobile.notification_proxy", "com.apple.mobile.notification_proxy.shim.remote" },
+		{ MISAGENT_SERVICE_NAME, "com.apple.misagent.shim.remote" },
+		{ MOBILE_IMAGE_MOUNTER_SERVICE_NAME, "com.apple.mobile.mobile_image_mounter.shim.remote" },
+		{ HEARTBEAT_SERVICE_NAME, "com.apple.mobile.heartbeat.shim.remote" },
+		{ "com.apple.mobilebackup2", "com.apple.mobilebackup2.shim.remote" },
+		{ "com.apple.mobile.lockdown", "com.apple.mobile.lockdown.remote.trusted" },
+		{ NULL, NULL }
+	};
+	size_t i;
+	for (i = 0; mapping[i].classic; i++) {
+		if (strcmp(identifier, mapping[i].classic) == 0) {
+			return mapping[i].rsd;
+		}
+	}
+	return identifier;
 }
 
 sid_error_t sid_device_take_service(sid_device_t *device,
@@ -278,6 +455,32 @@ sid_error_t sid_device_take_service(sid_device_t *device,
 	*service = NULL;
 	if (!identifier) {
 		return sid_fail(SID_E_INVALID_ARG, "service identifier is NULL");
+	}
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+
+	if (device->rsd) {
+		const char *rsd_name = rsd_service_for_identifier(identifier);
+		uint16_t port = 0;
+		lockdownd_service_descriptor_t descriptor;
+		(void)escrow_bag;
+		if (sid_rsd_service_port((sid_rsd_t *)device->rsd, rsd_name, &port) != 0) {
+			return sid_fail(SID_E_NOT_FOUND, "RSD service %s is not available", rsd_name);
+		}
+		descriptor = (lockdownd_service_descriptor_t)calloc(1, sizeof(struct lockdownd_service_descriptor));
+		if (!descriptor) {
+			return sid_fail(SID_E_NO_MEMORY, "service descriptor allocation failed");
+		}
+		descriptor->port = port;
+		descriptor->ssl_enabled = 0;
+		descriptor->identifier = strdup(rsd_name);
+		if (!descriptor->identifier) {
+			free(descriptor);
+			return sid_fail(SID_E_NO_MEMORY, "service descriptor allocation failed");
+		}
+		*service = descriptor;
+		return SID_E_SUCCESS;
 	}
 
 	result = sid_device_ensure_lockdown(device);
@@ -311,6 +514,12 @@ sid_error_t sid_device_get_value(sid_device_t *device,
 		return sid_fail(SID_E_INVALID_ARG, "value output is NULL");
 	}
 	*value = NULL;
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	if (device->rsd) {
+		return sid_rsd_lockdown_get_value((sid_rsd_t *)device->rsd, domain, key, value);
+	}
 
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
@@ -340,6 +549,9 @@ sid_error_t sid_device_set_value(sid_device_t *device,
 	if (!value) {
 		return sid_fail(SID_E_INVALID_ARG, "value is NULL");
 	}
+	if (device && device->rsd) {
+		return sid_rsd_lockdown_set_value((sid_rsd_t *)device->rsd, domain, key, value);
+	}
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
 		return result;
@@ -363,6 +575,9 @@ sid_error_t sid_device_remove_value(sid_device_t *device,
 	lockdownd_error_t error;
 	sid_error_t result;
 
+	if (device && device->rsd) {
+		return sid_rsd_lockdown_remove_value((sid_rsd_t *)device->rsd, domain, key);
+	}
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
 		return result;
@@ -393,6 +608,10 @@ sid_error_t sid_device_query_type(sid_device_t *device, char **type)
 		return sid_fail(SID_E_INVALID_ARG, "type output is NULL");
 	}
 	*type = NULL;
+	if (device && device->rsd) {
+		*type = strdup("com.apple.mobile.lockdown");
+		return *type ? SID_E_SUCCESS : sid_fail(SID_E_NO_MEMORY, "type allocation failed");
+	}
 
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
@@ -465,6 +684,9 @@ sid_error_t sid_device_pair(sid_device_t *device)
 	lockdownd_error_t error;
 	sid_error_t result;
 
+	if (device && device->rsd) {
+		return SID_E_SUCCESS;
+	}
 	reset_lockdown(device);
 	result = sid_device_ensure_lockdown_raw(device);
 	if (result != SID_E_SUCCESS) {
@@ -484,6 +706,9 @@ sid_error_t sid_device_validate_pair(sid_device_t *device)
 {
 	sid_error_t result;
 
+	if (device && device->rsd) {
+		return SID_E_SUCCESS;
+	}
 	reset_lockdown(device);
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
@@ -498,6 +723,9 @@ sid_error_t sid_device_unpair(sid_device_t *device)
 	lockdownd_error_t error;
 	sid_error_t result;
 
+	if (device && device->rsd) {
+		return sid_fail(SID_E_NOT_SUPPORTED, "unpair is not available over RSD");
+	}
 	reset_lockdown(device);
 	result = sid_device_ensure_lockdown_raw(device);
 	if (result != SID_E_SUCCESS) {
@@ -522,6 +750,10 @@ sid_error_t sid_device_is_paired(sid_device_t *device, int *paired)
 		return sid_fail(SID_E_INVALID_ARG, "paired output is NULL");
 	}
 	*paired = 0;
+	if (device && device->rsd) {
+		*paired = 1;
+		return SID_E_SUCCESS;
+	}
 
 	error = lockdownd_client_new_with_handshake(device->native, &probe, SID_LABEL);
 	if (probe) {
@@ -542,6 +774,9 @@ sid_error_t sid_device_start_session(sid_device_t *device,
 	lockdownd_error_t error;
 	sid_error_t result;
 
+	if (device && device->rsd) {
+		return sid_fail(SID_E_NOT_SUPPORTED, "lockdown sessions are not used over RSD");
+	}
 	result = sid_device_ensure_lockdown(device);
 	if (result != SID_E_SUCCESS) {
 		return result;

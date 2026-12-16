@@ -23,6 +23,7 @@
 
 struct sid_instproxy {
 	idevice_t native;
+	sid_device_t *device;
 	instproxy_client_t client;
 };
 
@@ -103,6 +104,7 @@ sid_error_t sid_instproxy_new(sid_device_t *device, sid_instproxy_t **proxy)
 		return sid_fail(SID_E_NO_MEMORY, "installation_proxy handle allocation failed");
 	}
 	handle->native = sid_device_native(device);
+	handle->device = device;
 	handle->client = client;
 	*proxy = handle;
 	return SID_E_SUCCESS;
@@ -196,6 +198,29 @@ sid_error_t sid_instproxy_install(sid_instproxy_t *proxy,
 	return instproxy_package(proxy->client, package_path, log, user, 0);
 }
 
+sid_error_t sid_instproxy_install_with_options(sid_instproxy_t *proxy,
+                                               const char *package_path,
+                                               plist_t options,
+                                               sid_log_cb_t log,
+                                               void *user)
+{
+	struct instproxy_log_bridge bridge;
+	instproxy_error_t error;
+
+	if (!proxy || !package_path) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_instproxy_install_with_options: invalid argument");
+	}
+	bridge.log = log;
+	bridge.user = user;
+	error = instproxy_install(proxy->client, package_path, options, instproxy_status_bridge, &bridge);
+	if (error != INSTPROXY_E_SUCCESS) {
+		return sid_fail(sid_map_instproxy_error(error),
+		                "could not install %s: %s (%d)", package_path,
+		                sid_instproxy_strerror(error), (int)error);
+	}
+	return SID_E_SUCCESS;
+}
+
 sid_error_t sid_instproxy_upgrade(sid_instproxy_t *proxy,
                                   const char *package_path,
                                   sid_log_cb_t log,
@@ -279,27 +304,20 @@ static int sid_is_directory(const char *path)
 
 static sid_error_t sid_open_afc(sid_instproxy_t *proxy, sid_afc_t **afc)
 {
-	lockdownd_client_t lockdown = NULL;
 	lockdownd_service_descriptor_t service = NULL;
 	afc_client_t client = NULL;
-	lockdownd_error_t error;
+	sid_error_t error;
 
-	error = lockdownd_client_new_with_handshake(proxy->native, &lockdown, "simpleidevice");
-	if (error != LOCKDOWN_E_SUCCESS) {
-		return sid_fail(sid_map_lockdown_error(error),
-		                "could not open lockdownd: %s (%d)",
-		                lockdownd_strerror(error), (int)error);
+	if (!proxy->device) {
+		return sid_fail(SID_E_INVALID_ARG, "installation proxy has no device handle");
+	}
+	error = sid_device_take_service(proxy->device, AFC_SERVICE_NAME, 0, &service);
+	if (error != SID_E_SUCCESS || !service) {
+		return error != SID_E_SUCCESS ? error
+		                              : sid_fail(SID_E_PROTOCOL, "could not start %s", AFC_SERVICE_NAME);
 	}
 
-	error = lockdownd_start_service(lockdown, AFC_SERVICE_NAME, &service);
-	lockdownd_client_free(lockdown);
-	if (error != LOCKDOWN_E_SUCCESS || !service) {
-		return sid_fail(sid_map_lockdown_error(error),
-		                "could not start %s: %s (%d)",
-		                AFC_SERVICE_NAME, lockdownd_strerror(error), (int)error);
-	}
-
-	if (afc_client_new(proxy->native, service, &client) != AFC_E_SUCCESS) {
+	if (afc_client_new(sid_device_native(proxy->device), service, &client) != AFC_E_SUCCESS) {
 		lockdownd_service_descriptor_free(service);
 		return sid_fail(SID_E_CONNECTION, "could not connect to AFC for staging");
 	}

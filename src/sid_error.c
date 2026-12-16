@@ -332,3 +332,80 @@ sid_error_t sid_map_np_error(np_error_t error)
 	default: return SID_E_UNKNOWN;
 	}
 }
+
+sid_error_t sid_map_misagent_error(misagent_error_t error)
+{
+	switch (error) {
+	case MISAGENT_E_SUCCESS: return SID_E_SUCCESS;
+	case MISAGENT_E_INVALID_ARG: return SID_E_INVALID_ARG;
+	case MISAGENT_E_PLIST_ERROR: return SID_E_PROTOCOL;
+	case MISAGENT_E_CONN_FAILED: return SID_E_CONNECTION;
+	case MISAGENT_E_REQUEST_FAILED: return SID_E_UNKNOWN;
+	case MISAGENT_E_UNKNOWN_ERROR: return SID_E_UNKNOWN;
+	default: return SID_E_UNKNOWN;
+	}
+}
+
+sid_error_t sid_map_mounter_error(mobile_image_mounter_error_t error)
+{
+	switch (error) {
+	case MOBILE_IMAGE_MOUNTER_E_SUCCESS: return SID_E_SUCCESS;
+	case MOBILE_IMAGE_MOUNTER_E_INVALID_ARG: return SID_E_INVALID_ARG;
+	case MOBILE_IMAGE_MOUNTER_E_PLIST_ERROR: return SID_E_PROTOCOL;
+	case MOBILE_IMAGE_MOUNTER_E_CONN_FAILED: return SID_E_CONNECTION;
+	case MOBILE_IMAGE_MOUNTER_E_COMMAND_FAILED: return SID_E_UNKNOWN;
+	case MOBILE_IMAGE_MOUNTER_E_DEVICE_LOCKED: return SID_E_DEVICE_LOCKED;
+	case MOBILE_IMAGE_MOUNTER_E_NOT_SUPPORTED: return SID_E_NOT_SUPPORTED;
+	case MOBILE_IMAGE_MOUNTER_E_UNKNOWN_ERROR: return SID_E_UNKNOWN;
+	default: return SID_E_UNKNOWN;
+	}
+}
+
+sid_error_t sid_map_heartbeat_error(heartbeat_error_t error)
+{
+	switch (error) {
+	case HEARTBEAT_E_SUCCESS: return SID_E_SUCCESS;
+	case HEARTBEAT_E_INVALID_ARG: return SID_E_INVALID_ARG;
+	case HEARTBEAT_E_PLIST_ERROR: return SID_E_PROTOCOL;
+	case HEARTBEAT_E_MUX_ERROR: return SID_E_CONNECTION;
+	case HEARTBEAT_E_SSL_ERROR: return SID_E_CRYPTO;
+	case HEARTBEAT_E_NOT_ENOUGH_DATA: return SID_E_PROTOCOL;
+	case HEARTBEAT_E_TIMEOUT: return SID_E_TIMEOUT;
+	case HEARTBEAT_E_UNKNOWN_ERROR: return SID_E_UNKNOWN;
+	default: return SID_E_UNKNOWN;
+	}
+}
+
+sid_error_t sid_map_debugserver_error(debugserver_error_t error)
+{
+	switch (error) {
+	case DEBUGSERVER_E_SUCCESS: return SID_E_SUCCESS;
+	case DEBUGSERVER_E_INVALID_ARG: return SID_E_INVALID_ARG;
+	case DEBUGSERVER_E_MUX_ERROR: return SID_E_CONNECTION;
+	case DEBUGSERVER_E_SSL_ERROR: return SID_E_CRYPTO;
+	case DEBUGSERVER_E_RESPONSE_ERROR: return SID_E_PROTOCOL;
+	case DEBUGSERVER_E_TIMEOUT: return SID_E_TIMEOUT;
+	case DEBUGSERVER_E_UNKNOWN_ERROR: return SID_E_UNKNOWN;
+	default: return SID_E_UNKNOWN;
+	}
+}
+
+const char *sid_misagent_strerror(misagent_error_t error)
+{
+	return sid_strerror(sid_map_misagent_error(error));
+}
+
+const char *sid_mounter_strerror(mobile_image_mounter_error_t error)
+{
+	return sid_strerror(sid_map_mounter_error(error));
+}
+
+const char *sid_heartbeat_strerror(heartbeat_error_t error)
+{
+	return sid_strerror(sid_map_heartbeat_error(error));
+}
+
+const char *sid_debugserver_strerror(debugserver_error_t error)
+{
+	return sid_strerror(sid_map_debugserver_error(error));
+}

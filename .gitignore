@@ -66,3 +66,9 @@ TAGS
 # === Swift Package Manager ===
 .build/
 .swiftpm/
+
+# === Built tools (sources are tracked; wrappers and binaries are not) ===
+/tools/*
+!/tools/*.c
+!/tools/Makefile.am
+!/tools/Makefile.in

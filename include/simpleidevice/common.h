@@ -112,6 +112,20 @@ typedef void (*sid_log_cb_t)(int level, const char *message, void *user);
 SIMPLEIDEVICE_API const char *sid_strerror(sid_error_t error);
 
 /**
+ * Configures library logging.
+ *
+ * @param console_level 0 = off, 1 = error, 2 = warning, 3 = info, 4 = debug, 5 = trace
+ * @param file_level    same scale for the file sink; 0 disables the file
+ * @param path          log file path appended to, or NULL to disable it
+ */
+SIMPLEIDEVICE_API sid_error_t sid_log_configure(int console_level,
+                                                int file_level,
+                                                const char *path);
+
+/** Installs a log callback (levels use the same scale as sid_log_configure). */
+SIMPLEIDEVICE_API void sid_log_set_callback(sid_log_cb_t callback, void *user);
+
+/**
  * Returns the upstream error text for the last failure on this thread.
  *
  * The buffer is overwritten by the next failure on the same thread.  It is

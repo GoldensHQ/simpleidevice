@@ -75,6 +75,10 @@ public final class Device {
         self.handle = newHandle
     }
 
+    init(taking handle: OpaquePointer?) {
+        self.handle = handle
+    }
+
     deinit {
         close()
     }
@@ -239,6 +243,26 @@ public final class Device {
 
     public func mobileConfig() throws -> MobileConfigService {
         try track(MobileConfigService(device: self))
+    }
+
+    public func misagent() throws -> MisagentService {
+        try track(MisagentService(device: self))
+    }
+
+    public func mounter() throws -> MounterService {
+        try track(MounterService(device: self))
+    }
+
+    public func heartbeat() throws -> HeartbeatService {
+        try track(HeartbeatService(device: self))
+    }
+
+    public func debugserver() throws -> DebugserverService {
+        try track(DebugserverService(device: self))
+    }
+
+    public func debugserver(serviceName: String) throws -> DebugserverService {
+        try track(DebugserverService(device: self, serviceName: serviceName))
     }
 }
 

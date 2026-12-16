@@ -14,6 +14,7 @@
 #endif
 
 #include <simpleidevice/simpleidevice.h>
+#include <simpleidevice/pairing.h>
 
 #include <libimobiledevice/libimobiledevice.h>
 #include <libimobiledevice/lockdown.h>
@@ -25,12 +26,17 @@
 #include <libimobiledevice/screenshotr.h>
 #include <libimobiledevice/syslog_relay.h>
 #include <libimobiledevice/notification_proxy.h>
+#include <libimobiledevice/misagent.h>
+#include <libimobiledevice/mobile_image_mounter.h>
+#include <libimobiledevice/heartbeat.h>
+#include <libimobiledevice/debugserver.h>
 
 struct sid_device {
 	idevice_t native;
 	lockdownd_client_t lockdown;
 	char *udid;
 	sid_connection_t connection;
+	void *rsd;
 };
 
 /** Records a formatted message as this thread's last error. */
@@ -64,6 +70,10 @@ sid_error_t sid_map_sbservices_error(sbservices_error_t error);
 sid_error_t sid_map_screenshotr_error(screenshotr_error_t error);
 sid_error_t sid_map_syslog_error(syslog_relay_error_t error);
 sid_error_t sid_map_np_error(np_error_t error);
+sid_error_t sid_map_misagent_error(misagent_error_t error);
+sid_error_t sid_map_mounter_error(mobile_image_mounter_error_t error);
+sid_error_t sid_map_heartbeat_error(heartbeat_error_t error);
+sid_error_t sid_map_debugserver_error(debugserver_error_t error);
 
 /* Upstream only offers idevice/lockdown/afc strerror(), so the remaining
  * services describe their errors through the mapped simpleidevice text. */
@@ -74,11 +84,28 @@ const char *sid_sbservices_strerror(sbservices_error_t error);
 const char *sid_screenshotr_strerror(screenshotr_error_t error);
 const char *sid_syslog_relay_strerror(syslog_relay_error_t error);
 const char *sid_np_strerror(np_error_t error);
+const char *sid_misagent_strerror(misagent_error_t error);
+const char *sid_mounter_strerror(mobile_image_mounter_error_t error);
+const char *sid_heartbeat_strerror(heartbeat_error_t error);
+const char *sid_debugserver_strerror(debugserver_error_t error);
 
 /** Wraps an already created AFC client (used by house_arrest). */
 sid_afc_t *sid_afc_wrap(idevice_t native, afc_client_t client, house_arrest_client_t ha);
 
 /** Root AFC client behind a sid_afc handle. */
 afc_client_t sid_afc_native(sid_afc_t *afc);
+
+/* Pairing-file internals used by the RPPairing transport. */
+sid_error_t sid_rp_pairing_recreate_keys(sid_rp_pairing_t *pairing);
+void sid_rp_pairing_set_keys(sid_rp_pairing_t *pairing,
+                             const uint8_t private_key[32],
+                             const uint8_t public_key[32]);
+const uint8_t *sid_rp_pairing_private_key(const sid_rp_pairing_t *pairing);
+const uint8_t *sid_rp_pairing_public_key(const sid_rp_pairing_t *pairing);
+size_t sid_rp_pairing_alt_irk(const sid_rp_pairing_t *pairing, uint8_t out[16]);
+plist_t sid_pair_record_plist(const sid_pair_record_t *record);
+
+/** Writes a diagnostic line to the configured sinks. */
+void sid_log_write(int level, const char *format, ...);
 
 #endif /* SIMPLEIDEVICE_INTERNAL_H */

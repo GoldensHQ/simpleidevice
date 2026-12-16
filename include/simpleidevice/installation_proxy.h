@@ -50,6 +50,13 @@ SIMPLEIDEVICE_API sid_error_t sid_instproxy_install(sid_instproxy_t *proxy,
                                                     sid_log_cb_t log,
                                                     void *user);
 
+/** Installs a package path with explicit installation_proxy ClientOptions. */
+SIMPLEIDEVICE_API sid_error_t sid_instproxy_install_with_options(sid_instproxy_t *proxy,
+                                                                 const char *package_path,
+                                                                 plist_t options,
+                                                                 sid_log_cb_t log,
+                                                                 void *user);
+
 /** Upgrades an already installed bundle from a package. */
 SIMPLEIDEVICE_API sid_error_t sid_instproxy_upgrade(sid_instproxy_t *proxy,
                                                     const char *package_path,

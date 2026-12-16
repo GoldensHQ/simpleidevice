@@ -107,6 +107,44 @@ class Device:
         self._connection = connection
         self._services: list[Any] = []
 
+    @classmethod
+    def _from_handle(cls, handle: c_handle, connection: Connection) -> "Device":
+        device = cls.__new__(cls)
+        device._handle = handle
+        device._connection = connection
+        device._services = []
+        return device
+
+    @classmethod
+    def from_rsd(cls, tunnel: Any) -> "Device":
+        """Opens a device through a RemotePairing tunnel (iOS 17+).
+
+        The tunnel is consumed whether the call succeeds or fails.
+        """
+        handle = tunnel.detach() if hasattr(tunnel, "detach") else tunnel
+        device_handle = c_handle()
+        errors.check(lib().sid_device_new_rsd(handle, ctypes.byref(device_handle)))
+        return cls._from_handle(device_handle, Connection.ANY)
+
+    @classmethod
+    def from_tcp(
+        cls,
+        host: str,
+        port: int,
+        pair_record: Any,
+        *,
+        pair_record_handle: Optional[c_handle] = None,
+    ) -> "Device":
+        """Opens a network device with classic lockdownd over TCP."""
+        record = pair_record_handle if pair_record_handle is not None else pair_record.handle
+        device_handle = c_handle()
+        errors.check(
+            lib().sid_device_new_tcp(
+                host.encode("utf-8"), port, record, ctypes.byref(device_handle)
+            )
+        )
+        return cls._from_handle(device_handle, Connection.NETWORK)
+
     # -- lifecycle ---------------------------------------------------------
     def close(self) -> None:
         for service in reversed(self._services):
@@ -348,6 +386,28 @@ class Device:
         from .services import NotificationProxyService
 
         return self._track(NotificationProxyService(self))
+
+    def misagent(self):
+        from .services import MisagentService
+
+        return self._track(MisagentService(self))
+
+    def mounter(self):
+        from .services import MounterService
+
+        return self._track(MounterService(self))
+
+    mobile_image_mounter = mounter
+
+    def heartbeat(self):
+        from .services import HeartbeatService
+
+        return self._track(HeartbeatService(self))
+
+    def debugserver(self, service_name=None):
+        from .services import DebugserverService
+
+        return self._track(DebugserverService(self, service_name=service_name))
 
     def backup2(self):
         from .backup2 import Mobilebackup2Service

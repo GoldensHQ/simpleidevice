@@ -870,6 +870,144 @@ sid_error_t sid_afc_push(sid_afc_t *afc,
 	return result;
 }
 
+sid_error_t sid_afc_get_device_info(sid_afc_t *afc, sid_afc_device_info_t *info)
+{
+	plist_t native = NULL;
+	plist_t node;
+	afc_error_t error;
+	uint64_t value = 0;
+	char *model = NULL;
+
+	if (!afc || !info) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_get_device_info: invalid argument");
+	}
+	memset(info, 0, sizeof(*info));
+
+	error = afc_get_device_info_plist(afc->client, &native);
+	if (error != AFC_E_SUCCESS || !native) {
+		return afc_failure(error, "could not read device info", "");
+	}
+
+	node = plist_dict_get_item(native, "Model");
+	if (node && plist_get_node_type(node) == PLIST_STRING) {
+		plist_get_string_val(node, &model);
+		info->model = model;
+	}
+	node = plist_dict_get_item(native, "FSTotalBytes");
+	if (node) {
+		plist_get_uint_val(node, &value);
+		info->total_bytes = value;
+	}
+	node = plist_dict_get_item(native, "FSFreeBytes");
+	if (node) {
+		plist_get_uint_val(node, &value);
+		info->free_bytes = value;
+	}
+	node = plist_dict_get_item(native, "FSBlockSize");
+	if (node) {
+		plist_get_uint_val(node, &value);
+		info->block_size = value;
+	}
+
+	plist_free(native);
+	return SID_E_SUCCESS;
+}
+
+void sid_afc_device_info_free(sid_afc_device_info_t *info)
+{
+	if (!info) {
+		return;
+	}
+	free(info->model);
+	info->model = NULL;
+}
+
+sid_error_t sid_afc_get_link_target(sid_afc_t *afc, const char *path, char **target)
+{
+	plist_t native = NULL;
+	plist_t node;
+	afc_error_t error;
+	char *value = NULL;
+
+	if (!afc || !path || !target) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_get_link_target: invalid argument");
+	}
+	*target = NULL;
+
+	error = afc_get_file_info_plist(afc->client, path, &native);
+	if (error != AFC_E_SUCCESS || !native) {
+		return afc_failure(error, "could not stat", path);
+	}
+
+	node = plist_dict_get_item(native, "st_link_target");
+	if (node && plist_get_node_type(node) == PLIST_STRING) {
+		plist_get_string_val(node, &value);
+		*target = value;
+	}
+	plist_free(native);
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_afc_stream_open(sid_afc_t *afc, const char *path, int mode, uint64_t *handle)
+{
+	afc_error_t error;
+	afc_file_mode_t file_mode;
+
+	if (!afc || !path || !handle) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_open: invalid argument");
+	}
+	file_mode = mode == 4 ? AFC_FOPEN_WRONLY : AFC_FOPEN_RDONLY;
+	error = afc_file_open(afc->client, path, file_mode, handle);
+	if (error != AFC_E_SUCCESS) {
+		return afc_failure(error, "could not open", path);
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_afc_stream_read(sid_afc_t *afc, uint64_t handle, void *buffer, uint32_t length, uint32_t *read_bytes)
+{
+	afc_error_t error;
+
+	if (!afc || !buffer || !read_bytes) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_read: invalid argument");
+	}
+	*read_bytes = 0;
+	error = afc_file_read(afc->client, handle, (char *)buffer, length, read_bytes);
+	if (error != AFC_E_SUCCESS) {
+		return afc_failure(error, "could not read file", "");
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_afc_stream_write(sid_afc_t *afc, uint64_t handle, const void *buffer, uint32_t length, uint32_t *written_bytes)
+{
+	afc_error_t error;
+
+	if (!afc || !buffer || !written_bytes) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_write: invalid argument");
+	}
+	*written_bytes = 0;
+	error = afc_file_write(afc->client, handle, (const char *)buffer, length, written_bytes);
+	if (error != AFC_E_SUCCESS) {
+		return afc_failure(error, "could not write file", "");
+	}
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_afc_stream_close(sid_afc_t *afc, uint64_t handle)
+{
+	afc_error_t error;
+
+	if (!afc) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_close: invalid argument");
+	}
+	error = afc_file_close(afc->client, handle);
+	if (error != AFC_E_SUCCESS) {
+		return afc_failure(error, "could not close file", "");
+	}
+	return SID_E_SUCCESS;
+}
+
 sid_error_t sid_afc_pull(sid_afc_t *afc,
                          const char *remote_path,
                          const char *local_path,

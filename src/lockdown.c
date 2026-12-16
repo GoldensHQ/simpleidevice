@@ -713,7 +713,7 @@ lockdownd_error_t lockdownd_client_new_with_handshake(idevice_t device, lockdown
 	}
 
 	/* perform handshake */
-	userpref_error_t uerr = userpref_read_pair_record(client_loc->device->udid, &pair_record);
+	userpref_error_t uerr = idevice_get_pair_record(client_loc->device, &pair_record);
 	if (uerr == USERPREF_E_READ_ERROR) {
 		debug_info("ERROR: Failed to retrieve pair record for %s", client_loc->device->udid);
 		lockdownd_client_free(client_loc);
@@ -753,7 +753,7 @@ lockdownd_error_t lockdownd_client_new_with_handshake(idevice_t device, lockdown
 
 	if (LOCKDOWN_E_SUCCESS == ret) {
 		if (!host_id) {
-			uerr = userpref_read_pair_record(client_loc->device->udid, &pair_record);
+			uerr = idevice_get_pair_record(client_loc->device, &pair_record);
 			if (uerr == USERPREF_E_READ_ERROR) {
 				debug_info("ERROR: Failed to retrieve pair record for %s", client_loc->device->udid);
 				lockdownd_client_free(client_loc);
@@ -931,7 +931,7 @@ static lockdownd_error_t lockdownd_do_pair(lockdownd_client_t client, lockdownd_
 			lockdownd_get_value(client, NULL, "WiFiAddress", &wifi_node);
 		} else {
 			/* use existing pair record */
-			userpref_error_t uerr = userpref_read_pair_record(client->device->udid, &pair_record_plist);
+			userpref_error_t uerr = idevice_get_pair_record(client->device, &pair_record_plist);
 			if (uerr == USERPREF_E_READ_ERROR) {
 				debug_info("ERROR: Failed to retrieve pair record for %s", client->device->udid);
 				return LOCKDOWN_E_RECEIVE_TIMEOUT;
@@ -1270,7 +1270,7 @@ static lockdownd_error_t lockdownd_build_start_service_request(lockdownd_client_
 	if (send_escrow_bag) {
 		/* get the pairing record */
 		plist_t pair_record = NULL;
-		userpref_error_t uerr = userpref_read_pair_record(client->device->udid, &pair_record);
+		userpref_error_t uerr = idevice_get_pair_record(client->device, &pair_record);
 		if (uerr == USERPREF_E_READ_ERROR) {
 			debug_info("ERROR: Failed to retrieve pair record for %s", client->device->udid);
 			plist_free(dict);

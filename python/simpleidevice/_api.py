@@ -62,6 +62,24 @@ BACKUP_FILTER_CB = ctypes.CFUNCTYPE(
 )
 
 
+class RpPeerDevice(ctypes.Structure):
+    """Mirror of ``sid_rp_peer_device_t`` from pairing.h."""
+
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("model", ctypes.c_char_p),
+        ("udid", ctypes.c_char_p),
+        ("account_id", ctypes.c_char_p),
+        ("alt_irk", c_uint8 * 16),
+    ]
+
+
+#: () -> char * (malloc'd, or NULL to cancel); caller passes a user pointer
+RP_PIN_REQUEST_CB = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)
+#: (pin, user) -> None
+PAIRABLE_HOST_PIN_CB = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_void_p)
+
+
 class AfcFileInfo(ctypes.Structure):
     _fields_ = [
         ("is_dir", ctypes.c_int),
@@ -144,6 +162,12 @@ def bind() -> None:
     lib.sid_device_new.restype = c_error
     lib.sid_device_new.argtypes = [
         ctypes.POINTER(c_handle), ctypes.c_char_p, c_connection,
+    ]
+    lib.sid_device_new_rsd.restype = c_error
+    lib.sid_device_new_rsd.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_device_new_tcp.restype = c_error
+    lib.sid_device_new_tcp.argtypes = [
+        ctypes.c_char_p, c_uint16, c_handle, ctypes.POINTER(c_handle),
     ]
     lib.sid_device_free.restype = None
     lib.sid_device_free.argtypes = [c_handle]
@@ -544,6 +568,204 @@ def bind() -> None:
     ]
     lib.sid_developer_free_string.restype = None
     lib.sid_developer_free_string.argtypes = [ctypes.c_char_p]
+
+    # --- misagent ---------------------------------------------------------
+    lib.sid_misagent_new.restype = c_error
+    lib.sid_misagent_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_misagent_free.restype = None
+    lib.sid_misagent_free.argtypes = [c_handle]
+    lib.sid_misagent_install.restype = c_error
+    lib.sid_misagent_install.argtypes = [c_handle, ctypes.c_void_p, c_size]
+    lib.sid_misagent_remove.restype = c_error
+    lib.sid_misagent_remove.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_misagent_copy_all.restype = c_error
+    lib.sid_misagent_copy_all.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_misagent_copy.restype = c_error
+    lib.sid_misagent_copy.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_misagent_status.restype = c_int
+    lib.sid_misagent_status.argtypes = [c_handle]
+
+    # --- mobile image mounter ---------------------------------------------
+    lib.sid_mounter_new.restype = c_error
+    lib.sid_mounter_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_mounter_free.restype = None
+    lib.sid_mounter_free.argtypes = [c_handle]
+    lib.sid_mounter_copy_devices.restype = c_error
+    lib.sid_mounter_copy_devices.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_mounter_lookup_image.restype = c_error
+    lib.sid_mounter_lookup_image.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mounter_is_image_mounted.restype = c_error
+    lib.sid_mounter_is_image_mounted.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int),
+    ]
+    lib.sid_mounter_upload_image.restype = c_error
+    lib.sid_mounter_upload_image.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_void_p, c_size,
+        ctypes.c_void_p, c_size, PROGRESS_CB, ctypes.c_void_p,
+    ]
+    lib.sid_mounter_mount_image.restype = c_error
+    lib.sid_mounter_mount_image.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_void_p, c_size,
+        ctypes.c_void_p, c_size, c_plist, c_plist, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mounter_mount_path.restype = c_error
+    lib.sid_mounter_mount_path.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, c_size,
+        c_plist, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mounter_unmount_image.restype = c_error
+    lib.sid_mounter_unmount_image.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_mounter_hangup.restype = c_error
+    lib.sid_mounter_hangup.argtypes = [c_handle]
+    lib.sid_mounter_query_developer_mode.restype = c_error
+    lib.sid_mounter_query_developer_mode.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_int),
+    ]
+    lib.sid_mounter_query_nonce.restype = c_error
+    lib.sid_mounter_query_nonce.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(c_size),
+    ]
+    lib.sid_mounter_query_personalization_identifiers.restype = c_error
+    lib.sid_mounter_query_personalization_identifiers.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mounter_query_personalization_manifest.restype = c_error
+    lib.sid_mounter_query_personalization_manifest.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_void_p, c_size,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(c_size),
+    ]
+    lib.sid_mounter_roll_personalization_nonce.restype = c_error
+    lib.sid_mounter_roll_personalization_nonce.argtypes = [c_handle]
+    lib.sid_mounter_roll_cryptex_nonce.restype = c_error
+    lib.sid_mounter_roll_cryptex_nonce.argtypes = [c_handle]
+    lib.sid_mounter_mount_personalized.restype = c_error
+    lib.sid_mounter_mount_personalized.argtypes = [
+        c_handle, ctypes.c_void_p, c_size, ctypes.c_void_p, c_size,
+        ctypes.c_void_p, c_size, c_plist, c_uint64, PROGRESS_CB,
+        ctypes.c_void_p,
+    ]
+
+    # --- pairing (classic + RemotePairing) --------------------------------
+    lib.sid_pair_record_from_bytes.restype = c_error
+    lib.sid_pair_record_from_bytes.argtypes = [
+        ctypes.c_void_p, c_size, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_pair_record_read.restype = c_error
+    lib.sid_pair_record_read.argtypes = [ctypes.c_char_p, ctypes.POINTER(c_handle)]
+    lib.sid_pair_record_to_bytes.restype = c_error
+    lib.sid_pair_record_to_bytes.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(c_size),
+    ]
+    lib.sid_pair_record_write.restype = c_error
+    lib.sid_pair_record_write.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_pair_record_free.restype = None
+    lib.sid_pair_record_free.argtypes = [c_handle]
+    lib.sid_pair_record_get_string.restype = c_error
+    lib.sid_pair_record_get_string.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
+    ]
+    lib.sid_rp_pairing_from_bytes.restype = c_error
+    lib.sid_rp_pairing_from_bytes.argtypes = [
+        ctypes.c_void_p, c_size, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_rp_pairing_read.restype = c_error
+    lib.sid_rp_pairing_read.argtypes = [ctypes.c_char_p, ctypes.POINTER(c_handle)]
+    lib.sid_rp_pairing_generate.restype = c_error
+    lib.sid_rp_pairing_generate.argtypes = [
+        ctypes.c_char_p, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_rp_pairing_to_bytes.restype = c_error
+    lib.sid_rp_pairing_to_bytes.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(c_size),
+    ]
+    lib.sid_rp_pairing_write.restype = c_error
+    lib.sid_rp_pairing_write.argtypes = [c_handle, ctypes.c_char_p]
+    lib.sid_rp_pairing_set_alt_irk.restype = c_error
+    lib.sid_rp_pairing_set_alt_irk.argtypes = [
+        c_handle, ctypes.c_void_p, c_size,
+    ]
+    lib.sid_rp_pairing_identifier.restype = ctypes.c_char_p
+    lib.sid_rp_pairing_identifier.argtypes = [c_handle]
+    lib.sid_rp_pairing_free.restype = None
+    lib.sid_rp_pairing_free.argtypes = [c_handle]
+    lib.sid_rp_peer_device_free.restype = None
+    lib.sid_rp_peer_device_free.argtypes = [c_handle]
+    lib.sid_rp_pair_network.restype = c_error
+    lib.sid_rp_pair_network.argtypes = [
+        ctypes.c_char_p, c_uint16, ctypes.c_char_p, c_handle,
+        RP_PIN_REQUEST_CB, ctypes.c_void_p, c_int, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_pairable_host_accept.restype = c_error
+    lib.sid_pairable_host_accept.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p, c_uint16, PAIRABLE_HOST_PIN_CB,
+        ctypes.c_void_p, ctypes.POINTER(c_uint16), ctypes.c_void_p,
+        ctypes.POINTER(c_handle), ctypes.POINTER(c_handle),
+    ]
+    lib.sid_rp_auth_tag.restype = c_error
+    lib.sid_rp_auth_tag.argtypes = [
+        ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
+    ]
+
+    # --- tunnel ------------------------------------------------------------
+    lib.sid_tunnel_create_rppairing.restype = c_error
+    lib.sid_tunnel_create_rppairing.argtypes = [
+        ctypes.c_char_p, c_uint16, c_handle, c_int, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_tunnel_rsd_port.restype = c_uint16
+    lib.sid_tunnel_rsd_port.argtypes = [c_handle]
+    lib.sid_tunnel_free.restype = None
+    lib.sid_tunnel_free.argtypes = [c_handle]
+
+    # --- heartbeat --------------------------------------------------------
+    lib.sid_heartbeat_new.restype = c_error
+    lib.sid_heartbeat_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_heartbeat_free.restype = None
+    lib.sid_heartbeat_free.argtypes = [c_handle]
+    lib.sid_heartbeat_send.restype = c_error
+    lib.sid_heartbeat_send.argtypes = [c_handle, c_plist]
+    lib.sid_heartbeat_receive.restype = c_error
+    lib.sid_heartbeat_receive.argtypes = [
+        c_handle, c_uint32, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_heartbeat_get_marco.restype = c_error
+    lib.sid_heartbeat_get_marco.argtypes = [
+        c_handle, c_uint32, ctypes.POINTER(c_uint64),
+    ]
+    lib.sid_heartbeat_send_polo.restype = c_error
+    lib.sid_heartbeat_send_polo.argtypes = [c_handle]
+    lib.sid_heartbeat_perform.restype = c_error
+    lib.sid_heartbeat_perform.argtypes = [
+        c_handle, c_uint32, ctypes.POINTER(c_uint64),
+    ]
+
+    # --- debugserver ------------------------------------------------------
+    lib.sid_debugserver_new.restype = c_error
+    lib.sid_debugserver_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_debugserver_new_service.restype = c_error
+    lib.sid_debugserver_new_service.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(c_handle),
+    ]
+    lib.sid_debugserver_free.restype = None
+    lib.sid_debugserver_free.argtypes = [c_handle]
+    lib.sid_debugserver_send_command.restype = c_error
+    lib.sid_debugserver_send_command.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p), c_size,
+        ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_debugserver_set_argv.restype = c_error
+    lib.sid_debugserver_set_argv.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_char_p), c_size,
+        ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_debugserver_set_environment.restype = c_error
+    lib.sid_debugserver_set_environment.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p),
+    ]
+    lib.sid_debugserver_set_ack_mode.restype = c_error
+    lib.sid_debugserver_set_ack_mode.argtypes = [c_handle, c_int]
 
     # --- plist ------------------------------------------------------------
     pl.plist_free.restype = None

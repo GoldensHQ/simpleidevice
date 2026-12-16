@@ -20,6 +20,12 @@
 #include <simpleidevice/screenshot.h>
 #include <simpleidevice/syslog.h>
 #include <simpleidevice/notification_proxy.h>
+#include <simpleidevice/misagent.h>
+#include <simpleidevice/mounter.h>
+#include <simpleidevice/heartbeat.h>
+#include <simpleidevice/debugserver.h>
+#include <simpleidevice/pairing.h>
+#include <simpleidevice/tunnel.h>
 #include <simpleidevice/backup2.h>
 #include <simpleidevice/zsign.h>
 #include <simpleidevice/apple_id.h>

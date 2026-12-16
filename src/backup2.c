@@ -420,7 +420,7 @@ static char* get_uuid()
 	return uuid;
 }
 
-static plist_t mobilebackup_factory_info_plist_new(const char* udid, idevice_t device, afc_client_t afc)
+static plist_t mobilebackup_factory_info_plist_new(const char* udid, sid_device_t *sid_dev, afc_client_t afc)
 {
 	/* gather data from lockdown */
 	plist_t value_node = NULL;
@@ -429,29 +429,28 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, idevice_t d
 	plist_t min_itunes_version = NULL;
 	char *udid_uppercase = NULL;
 
-	lockdownd_client_t lockdown = NULL;
-	if (lockdownd_client_new_with_handshake(device, &lockdown, SID_BACKUP2_LABEL) != LOCKDOWN_E_SUCCESS) {
+	/* get basic device information in one go */
+	sid_device_get_value(sid_dev, NULL, NULL, &root_node);
+	if (!root_node) {
 		return NULL;
 	}
 
 	plist_t ret = plist_new_dict();
 
-	/* get basic device information in one go */
-	lockdownd_get_value(lockdown, NULL, NULL, &root_node);
-
 	/* get iTunes settings */
-	lockdownd_get_value(lockdown, "com.apple.iTunes", NULL, &itunes_settings);
+	sid_device_get_value(sid_dev, "com.apple.iTunes", NULL, &itunes_settings);
 
 	/* get minimum iTunes version */
-	lockdownd_get_value(lockdown, "com.apple.mobile.iTunes", "MinITunesVersion", &min_itunes_version);
-
-	lockdownd_client_free(lockdown);
+	sid_device_get_value(sid_dev, "com.apple.mobile.iTunes", "MinITunesVersion", &min_itunes_version);
 
 	/* get a list of installed user applications */
 	plist_t app_dict = plist_new_dict();
 	plist_t installed_apps = plist_new_array();
 	instproxy_client_t ip = NULL;
-	if (instproxy_client_start_service(device, &ip, SID_BACKUP2_LABEL) == INSTPROXY_E_SUCCESS) {
+	lockdownd_service_descriptor_t ip_service = NULL;
+	if (sid_device_take_service(sid_dev, "com.apple.mobile.installation_proxy", 0, &ip_service) == SID_E_SUCCESS
+	    && ip_service && ip_service->port
+	    && instproxy_client_new(sid_device_native(sid_dev), ip_service, &ip) == INSTPROXY_E_SUCCESS) {
 		plist_t client_opts = instproxy_client_options_new();
 		instproxy_client_options_add(client_opts, "ApplicationType", "User", NULL);
 		instproxy_client_options_set_return_attributes(client_opts, "CFBundleIdentifier", "ApplicationSINF", "iTunesMetadata", NULL);
@@ -460,8 +459,14 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, idevice_t d
 		instproxy_browse(ip, client_opts, &apps);
 
 		sbservices_client_t sbs = NULL;
-		if (sbservices_client_start_service(device, &sbs, SID_BACKUP2_LABEL) != SBSERVICES_E_SUCCESS) {
+		lockdownd_service_descriptor_t sbs_service = NULL;
+		if (sid_device_take_service(sid_dev, SBSERVICES_SERVICE_NAME, 0, &sbs_service) != SID_E_SUCCESS
+		    || !sbs_service || !sbs_service->port
+		    || sbservices_client_new(sid_device_native(sid_dev), sbs_service, &sbs) != SBSERVICES_E_SUCCESS) {
 			sid_log_printf(2, "Couldn't establish sbservices connection. Continuing anyway.\n");
+		}
+		if (sbs_service) {
+			lockdownd_service_descriptor_free(sbs_service);
 		}
 
 		if (apps && (plist_get_node_type(apps) == PLIST_ARRAY)) {
@@ -505,6 +510,9 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, idevice_t d
 		instproxy_client_options_free(client_opts);
 
 		instproxy_client_free(ip);
+	}
+	if (ip_service) {
+		lockdownd_service_descriptor_free(ip_service);
 	}
 
 	/* Applications */
@@ -712,33 +720,29 @@ static int mb2_status_check_snapshot_state(const char *path, const char *udid, c
 	return ret;
 }
 
-static void do_post_notification(idevice_t device, const char *notification)
+static void do_post_notification(sid_device_t *sid_dev, const char *notification)
 {
 	lockdownd_service_descriptor_t service = NULL;
-	np_client_t np;
+	np_client_t np = NULL;
+	sid_error_t error;
 
-	lockdownd_client_t lockdown = NULL;
-
-	if (lockdownd_client_new_with_handshake(device, &lockdown, SID_BACKUP2_LABEL) != LOCKDOWN_E_SUCCESS) {
+	if (!sid_dev) {
 		return;
 	}
-
-	lockdownd_error_t ldret = lockdownd_start_service(lockdown, NP_SERVICE_NAME, &service);
-	if (ldret == LOCKDOWN_E_SUCCESS) {
-		np_client_new(device, service, &np);
-		if (np) {
+	error = sid_device_take_service(sid_dev, NP_SERVICE_NAME, 0, &service);
+	if (error == SID_E_SUCCESS && service && service->port) {
+		if (np_client_new(sid_device_native(sid_dev), service, &np) == NP_E_SUCCESS && np) {
 			np_post_notification(np, notification);
 			np_client_free(np);
 		}
 	} else {
-		sid_log_printf(0, "ERROR: Could not start service %s: %s\n", NP_SERVICE_NAME, lockdownd_strerror(ldret));
+		sid_log_printf(0, "ERROR: Could not start service %s\n", NP_SERVICE_NAME);
 	}
 
 	if (service) {
 		lockdownd_service_descriptor_free(service);
 		service = NULL;
 	}
-	lockdownd_client_free(lockdown);
 }
 
 static void print_progress(uint64_t current, uint64_t total)
@@ -1524,8 +1528,6 @@ static sid_error_t sid_backup2_result(int result_code, sid_backup2_command_t com
 
 sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 {
-	idevice_error_t ret = IDEVICE_E_UNKNOWN_ERROR;
-	lockdownd_error_t ldret = LOCKDOWN_E_UNKNOWN_ERROR;
 	int i = 0;
 	char *udid = NULL;
 	char *source_udid = NULL;
@@ -1542,10 +1544,10 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	plist_t info_plist = NULL;
 	plist_t opts = NULL;
 
+	sid_device_t *sid_dev = NULL;
 	idevice_t device = NULL;
 	afc_client_t afc = NULL;
 	np_client_t np = NULL;
-	lockdownd_client_t lockdown = NULL;
 	mobilebackup2_client_t mobilebackup2 = NULL;
 	mobilebackup2_error_t err;
 	uint64_t lockfile = 0;
@@ -1654,25 +1656,21 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 
 	/* Open (or adopt) the device handle. */
 	if (options->device) {
-		device = sid_device_native(options->device);
+		sid_dev = options->device;
+		device = sid_device_native(sid_dev);
 		if (!device) {
 			result = sid_fail(SID_E_INVALID_ARG, "the supplied device handle is not open");
 			goto cleanup;
 		}
 	} else {
-		int lookup = IDEVICE_LOOKUP_USBMUX;
-		if (options->connection == SID_CONNECTION_NETWORK) {
-			lookup = IDEVICE_LOOKUP_NETWORK;
-		} else if (options->connection == SID_CONNECTION_ANY) {
-			lookup = IDEVICE_LOOKUP_USBMUX | IDEVICE_LOOKUP_NETWORK;
-		}
-		ret = idevice_new_with_options(&device, options->udid, lookup);
-		if (ret != IDEVICE_E_SUCCESS) {
-			result = sid_fail(sid_map_idevice_error(ret), "no device found%s%s",
+		sid_error_t dev_error = sid_device_new(&sid_dev, options->udid, options->connection);
+		if (dev_error != SID_E_SUCCESS) {
+			result = sid_fail(dev_error, "no device found%s%s",
 			                  options->udid ? " with udid " : "",
 			                  options->udid ? options->udid : "");
 			goto cleanup;
 		}
+		device = sid_device_native(sid_dev);
 		owns_device = 1;
 	}
 
@@ -1764,16 +1762,9 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 		}
 	}
 
-	if (LOCKDOWN_E_SUCCESS != (ldret = lockdownd_client_new_with_handshake(device, &lockdown, SID_BACKUP2_LABEL))) {
-		result = sid_fail(sid_map_lockdown_error(ldret),
-		                  "could not connect to lockdownd: %s (%d)",
-		                  lockdownd_strerror(ldret), (int)ldret);
-		goto cleanup;
-	}
-
 	node_tmp = NULL;
-	lockdownd_get_value(lockdown, "com.apple.mobile.backup", "WillEncrypt", &node_tmp);
-	if (node_tmp) {
+	if (sid_device_get_value(sid_dev, "com.apple.mobile.backup", "WillEncrypt", &node_tmp) == SID_E_SUCCESS
+	    && node_tmp) {
 		if (plist_get_node_type(node_tmp) == PLIST_BOOLEAN) {
 			plist_get_bool_val(node_tmp, &willEncrypt);
 		}
@@ -1781,11 +1772,25 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 		node_tmp = NULL;
 	}
 
-	device_version = idevice_get_device_version(device);
+	device_version = 0;
+	if (sid_device_get_value(sid_dev, NULL, "ProductVersion", &node_tmp) == SID_E_SUCCESS
+	    && node_tmp && plist_get_node_type(node_tmp) == PLIST_STRING) {
+		char *version_text = NULL;
+		int major = 0, minor = 0, patch = 0;
+		plist_get_string_val(node_tmp, &version_text);
+		if (version_text) {
+			if (sscanf(version_text, "%d.%d.%d", &major, &minor, &patch) >= 2) {
+				device_version = IDEVICE_DEVICE_VERSION(major, minor, patch);
+			}
+			free(version_text);
+		}
+	}
+	plist_free(node_tmp);
+	node_tmp = NULL;
 
 	/* start notification_proxy */
-	ldret = lockdownd_start_service(lockdown, NP_SERVICE_NAME, &service);
-	if ((ldret == LOCKDOWN_E_SUCCESS) && service && service->port) {
+	sid_error_t svc_error = sid_device_take_service(sid_dev, NP_SERVICE_NAME, 0, &service);
+	if (svc_error == SID_E_SUCCESS && service && service->port) {
 		np_client_new(device, service, &np);
 		np_set_notify_callback(np, notify_cb, NULL);
 		const char *noties[7] = {
@@ -1799,8 +1804,8 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 		};
 		np_observe_notifications(np, noties);
 	} else {
-		sid_log_printf(0, "ERROR: Could not start service %s: %s\n", NP_SERVICE_NAME, lockdownd_strerror(ldret));
-		result = sid_fail(sid_map_lockdown_error(ldret),
+		sid_log_printf(0, "ERROR: Could not start service %s\n", NP_SERVICE_NAME);
+		result = sid_fail(svc_error != SID_E_SUCCESS ? svc_error : SID_E_PROTOCOL,
 		                  "could not start %s", NP_SERVICE_NAME);
 		goto cleanup;
 	}
@@ -1811,12 +1816,12 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 
 	if (cmd == CMD_BACKUP || cmd == CMD_RESTORE) {
 		/* start AFC, we need this for the lock file */
-		ldret = lockdownd_start_service(lockdown, AFC_SERVICE_NAME, &service);
-		if ((ldret == LOCKDOWN_E_SUCCESS) && service && service->port) {
+		svc_error = sid_device_take_service(sid_dev, AFC_SERVICE_NAME, 0, &service);
+		if (svc_error == SID_E_SUCCESS && service && service->port) {
 			afc_client_new(device, service, &afc);
 		} else {
-			sid_log_printf(0, "ERROR: Could not start service %s: %s\n", AFC_SERVICE_NAME, lockdownd_strerror(ldret));
-			result = sid_fail(sid_map_lockdown_error(ldret),
+			sid_log_printf(0, "ERROR: Could not start service %s\n", AFC_SERVICE_NAME);
+			result = sid_fail(svc_error != SID_E_SUCCESS ? svc_error : SID_E_PROTOCOL,
 			                  "could not start %s", AFC_SERVICE_NAME);
 			goto cleanup;
 		}
@@ -1828,22 +1833,21 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	}
 
 	/* start mobilebackup service and retrieve port */
-	ldret = lockdownd_start_service_with_escrow_bag(lockdown, MOBILEBACKUP2_SERVICE_NAME, &service);
-	if (ldret != LOCKDOWN_E_SUCCESS || !service || !service->port) {
+	svc_error = sid_device_take_service(sid_dev, MOBILEBACKUP2_SERVICE_NAME, 1, &service);
+	if (svc_error != SID_E_SUCCESS || !service || !service->port) {
 		/* A fresh re-pair (the device wiped itself) carries no EscrowBag, so
 		 * the escrow-bag start is refused. The service itself is still
 		 * available; retry without the bag, like the desktop tools do. */
-		lockdownd_service_descriptor_free(service);
-		service = NULL;
-		ldret = lockdownd_start_service(lockdown, MOBILEBACKUP2_SERVICE_NAME, &service);
+		if (service) {
+			lockdownd_service_descriptor_free(service);
+			service = NULL;
+		}
+		svc_error = sid_device_take_service(sid_dev, MOBILEBACKUP2_SERVICE_NAME, 0, &service);
 	}
-	lockdownd_client_free(lockdown);
-	lockdown = NULL;
-	if ((ldret != LOCKDOWN_E_SUCCESS) || !service || !service->port) {
-		sid_log_printf(0, "ERROR: Could not start service %s: %s\n", MOBILEBACKUP2_SERVICE_NAME, lockdownd_strerror(ldret));
-		result = sid_fail(sid_map_lockdown_error(ldret),
-		                  "could not start %s: %s (%d)", MOBILEBACKUP2_SERVICE_NAME,
-		                  lockdownd_strerror(ldret), (int)ldret);
+	if (svc_error != SID_E_SUCCESS || !service || !service->port) {
+		sid_log_printf(0, "ERROR: Could not start service %s\n", MOBILEBACKUP2_SERVICE_NAME);
+		result = sid_fail(svc_error != SID_E_SUCCESS ? svc_error : SID_E_PROTOCOL,
+		                  "could not start %s", MOBILEBACKUP2_SERVICE_NAME);
 		goto cleanup;
 	}
 
@@ -1891,16 +1895,16 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	}
 
 	if (cmd == CMD_BACKUP || cmd == CMD_RESTORE) {
-		do_post_notification(device, NP_SYNC_WILL_START);
+		do_post_notification(sid_dev, NP_SYNC_WILL_START);
 		afc_file_open(afc, "/com.apple.itunes.lock_sync", AFC_FOPEN_RW, &lockfile);
 	}
 	if (lockfile) {
 		afc_error_t aerr;
-		do_post_notification(device, NP_SYNC_LOCK_REQUEST);
+		do_post_notification(sid_dev, NP_SYNC_LOCK_REQUEST);
 		for (i = 0; i < LOCK_ATTEMPTS; i++) {
 			aerr = afc_file_lock(afc, lockfile, AFC_LOCK_EX);
 			if (aerr == AFC_E_SUCCESS) {
-				do_post_notification(device, NP_SYNC_DID_START);
+				do_post_notification(sid_dev, NP_SYNC_DID_START);
 				break;
 			}
 			if (aerr == AFC_E_OP_WOULD_BLOCK) {
@@ -1958,7 +1962,11 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			plist_free(info_plist);
 			info_plist = NULL;
 		}
-		info_plist = mobilebackup_factory_info_plist_new(udid, device, afc);
+		if (options->factory_info) {
+			info_plist = plist_copy(options->factory_info);
+		} else {
+			info_plist = mobilebackup_factory_info_plist_new(udid, sid_dev, afc);
+		}
 		if (!info_plist) {
 			sid_log_printf(0, "Failed to generate Info.plist - aborting\n");
 			result = sid_fail(SID_E_IO, "could not generate the backup Info.plist");
@@ -2551,15 +2559,11 @@ files_out:
 		afc_file_close(afc, lockfile);
 		lockfile = 0;
 		if (cmd == CMD_BACKUP || cmd == CMD_RESTORE) {
-			do_post_notification(device, NP_SYNC_DID_FINISH);
+			do_post_notification(sid_dev, NP_SYNC_DID_FINISH);
 		}
 	}
 
 cleanup:
-	if (lockdown) {
-		lockdownd_client_free(lockdown);
-		lockdown = NULL;
-	}
 	if (mobilebackup2) {
 		mobilebackup2_client_free(mobilebackup2);
 		mobilebackup2 = NULL;
@@ -2584,9 +2588,10 @@ cleanup:
 		plist_free(opts);
 		opts = NULL;
 	}
-	if (owns_device && device) {
-		idevice_free(device);
+	if (owns_device && sid_dev) {
+		sid_device_free(sid_dev);
 	}
+	sid_dev = NULL;
 	device = NULL;
 
 	backup2_free_string(&backup_password);

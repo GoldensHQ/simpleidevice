@@ -56,6 +56,8 @@ _LAZY_SUBMODULES = (
     "apple_devices",
     "service_connection",
     "remote",
+    "pairing",
+    "tunnel",
     "_api",
     "_library",
     "_plist",
@@ -71,7 +73,7 @@ def __getattr__(name: str):
     for modname in ("device", "errors", "exceptions", "afc", "apple_id", "backup2", "developer",
                     "services", "usbmux", "lockdown", "ca", "irecv_devices",
                     "device_models", "device_model", "models", "devices",
-                    "apple_devices", "service_connection"):
+                    "apple_devices", "service_connection", "pairing", "tunnel"):
         try:
             module = importlib.import_module(f".{modname}", __name__)
         except (ImportError, ModuleNotFoundError):
@@ -95,14 +97,23 @@ __all__ = [
     "BackupFile",
     "Command",
     "Connection",
+    "DebugserverService",
     "Device",
     "DeviceLockedError",
     "DeviceNotFoundError",
     "DiagnosticsService",
+    "HeartbeatService",
     "HouseArrestService",
     "InstallationProxyService",
     "LockdownClient",
+    "MisagentService",
+    "MobileImageMounterService",
     "Mobilebackup2Service",
+    "MounterService",
+    "PairRecord",
+    "PeerDevice",
+    "RemotePairingPairing",
+    "Tunnel",
     "NotPairedError",
     "NotificationProxyService",
     "PasswordRequiredError",

@@ -156,8 +156,12 @@ am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	sid_afc.lo sid_installation_proxy.lo sid_house_arrest.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
 	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo \
-	sid_zsign.lo sid_json.lo sid_http.lo sid_srp.lo \
-	sid_apple_id.lo sid_keyring.lo sid_developer.lo
+	sid_misagent.lo sid_mounter.lo sid_heartbeat.lo \
+	sid_debugserver.lo sid_crypto.lo sid_pairing.lo sid_log.lo \
+	sid_stream.lo sid_wirejson.lo sid_tcpstack.lo sid_tunnel.lo \
+	sid_srp6a.lo sid_rppair.lo sid_xpc.lo sid_rsd.lo sid_zsign.lo \
+	sid_json.lo sid_http.lo sid_srp.lo sid_apple_id.lo \
+	sid_keyring.lo sid_developer.lo
 libimobiledevice_1_0_la_OBJECTS =  \
 	$(am_libimobiledevice_1_0_la_OBJECTS)
 AM_V_lt = $(am__v_lt_@AM_V@)
@@ -207,18 +211,24 @@ am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/restore.Plo ./$(DEPDIR)/reverse_proxy.Plo \
 	./$(DEPDIR)/sbservices.Plo ./$(DEPDIR)/screenshotr.Plo \
 	./$(DEPDIR)/service.Plo ./$(DEPDIR)/sid_afc.Plo \
-	./$(DEPDIR)/sid_apple_id.Plo ./$(DEPDIR)/sid_developer.Plo \
+	./$(DEPDIR)/sid_apple_id.Plo ./$(DEPDIR)/sid_crypto.Plo \
+	./$(DEPDIR)/sid_debugserver.Plo ./$(DEPDIR)/sid_developer.Plo \
 	./$(DEPDIR)/sid_device.Plo ./$(DEPDIR)/sid_diagnostics.Plo \
-	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_house_arrest.Plo \
-	./$(DEPDIR)/sid_http.Plo \
+	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_heartbeat.Plo \
+	./$(DEPDIR)/sid_house_arrest.Plo ./$(DEPDIR)/sid_http.Plo \
 	./$(DEPDIR)/sid_installation_proxy.Plo \
 	./$(DEPDIR)/sid_json.Plo ./$(DEPDIR)/sid_keyring.Plo \
-	./$(DEPDIR)/sid_mobileconfig.Plo \
+	./$(DEPDIR)/sid_log.Plo ./$(DEPDIR)/sid_misagent.Plo \
+	./$(DEPDIR)/sid_mobileconfig.Plo ./$(DEPDIR)/sid_mounter.Plo \
 	./$(DEPDIR)/sid_notification_proxy.Plo \
-	./$(DEPDIR)/sid_screenshot.Plo ./$(DEPDIR)/sid_springboard.Plo \
-	./$(DEPDIR)/sid_srp.Plo ./$(DEPDIR)/sid_syslog.Plo \
-	./$(DEPDIR)/sid_zsign.Plo ./$(DEPDIR)/syslog_relay.Plo \
-	./$(DEPDIR)/webinspector.Plo
+	./$(DEPDIR)/sid_pairing.Plo ./$(DEPDIR)/sid_rppair.Plo \
+	./$(DEPDIR)/sid_rsd.Plo ./$(DEPDIR)/sid_screenshot.Plo \
+	./$(DEPDIR)/sid_springboard.Plo ./$(DEPDIR)/sid_srp.Plo \
+	./$(DEPDIR)/sid_srp6a.Plo ./$(DEPDIR)/sid_stream.Plo \
+	./$(DEPDIR)/sid_syslog.Plo ./$(DEPDIR)/sid_tcpstack.Plo \
+	./$(DEPDIR)/sid_tunnel.Plo ./$(DEPDIR)/sid_wirejson.Plo \
+	./$(DEPDIR)/sid_xpc.Plo ./$(DEPDIR)/sid_zsign.Plo \
+	./$(DEPDIR)/syslog_relay.Plo ./$(DEPDIR)/webinspector.Plo
 am__mv = mv -f
 AM_JOBSERVER_no =
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
@@ -564,6 +574,21 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_screenshot.c \
 	sid_syslog.c \
 	sid_notification_proxy.c \
+	sid_misagent.c \
+	sid_mounter.c \
+	sid_heartbeat.c \
+	sid_debugserver.c \
+	sid_crypto.c \
+	sid_pairing.c \
+	sid_log.c \
+	sid_stream.c \
+	sid_wirejson.c \
+	sid_tcpstack.c \
+	sid_tunnel.c \
+	sid_srp6a.c sid_srp6a.h \
+	sid_rppair.c \
+	sid_xpc.c \
+	sid_rsd.c \
 	sid_zsign.cpp \
 	sid_json.cpp sid_json.h \
 	sid_http.cpp sid_http.h \
@@ -685,21 +710,36 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/service.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_afc.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_apple_id.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_crypto.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_debugserver.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_developer.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_device.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_diagnostics.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_error.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_heartbeat.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_house_arrest.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_http.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_installation_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_json.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_keyring.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_log.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_misagent.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mobileconfig.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mounter.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_notification_proxy.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_pairing.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_rppair.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_rsd.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_screenshot.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_springboard.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_srp.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_srp6a.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_stream.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_syslog.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_tcpstack.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_tunnel.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_wirejson.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_xpc.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_zsign.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/syslog_relay.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/webinspector.Plo@am__quote@ # am--include-marker
@@ -977,21 +1017,36 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_crypto.Plo
+	-rm -f ./$(DEPDIR)/sid_debugserver.Plo
 	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo
+	-rm -f ./$(DEPDIR)/sid_heartbeat.Plo
 	-rm -f ./$(DEPDIR)/sid_house_arrest.Plo
 	-rm -f ./$(DEPDIR)/sid_http.Plo
 	-rm -f ./$(DEPDIR)/sid_installation_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_json.Plo
 	-rm -f ./$(DEPDIR)/sid_keyring.Plo
+	-rm -f ./$(DEPDIR)/sid_log.Plo
+	-rm -f ./$(DEPDIR)/sid_misagent.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
+	-rm -f ./$(DEPDIR)/sid_mounter.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
+	-rm -f ./$(DEPDIR)/sid_pairing.Plo
+	-rm -f ./$(DEPDIR)/sid_rppair.Plo
+	-rm -f ./$(DEPDIR)/sid_rsd.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
 	-rm -f ./$(DEPDIR)/sid_springboard.Plo
 	-rm -f ./$(DEPDIR)/sid_srp.Plo
+	-rm -f ./$(DEPDIR)/sid_srp6a.Plo
+	-rm -f ./$(DEPDIR)/sid_stream.Plo
 	-rm -f ./$(DEPDIR)/sid_syslog.Plo
+	-rm -f ./$(DEPDIR)/sid_tcpstack.Plo
+	-rm -f ./$(DEPDIR)/sid_tunnel.Plo
+	-rm -f ./$(DEPDIR)/sid_wirejson.Plo
+	-rm -f ./$(DEPDIR)/sid_xpc.Plo
 	-rm -f ./$(DEPDIR)/sid_zsign.Plo
 	-rm -f ./$(DEPDIR)/syslog_relay.Plo
 	-rm -f ./$(DEPDIR)/webinspector.Plo
@@ -1071,21 +1126,36 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_crypto.Plo
+	-rm -f ./$(DEPDIR)/sid_debugserver.Plo
 	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo
+	-rm -f ./$(DEPDIR)/sid_heartbeat.Plo
 	-rm -f ./$(DEPDIR)/sid_house_arrest.Plo
 	-rm -f ./$(DEPDIR)/sid_http.Plo
 	-rm -f ./$(DEPDIR)/sid_installation_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_json.Plo
 	-rm -f ./$(DEPDIR)/sid_keyring.Plo
+	-rm -f ./$(DEPDIR)/sid_log.Plo
+	-rm -f ./$(DEPDIR)/sid_misagent.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
+	-rm -f ./$(DEPDIR)/sid_mounter.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
+	-rm -f ./$(DEPDIR)/sid_pairing.Plo
+	-rm -f ./$(DEPDIR)/sid_rppair.Plo
+	-rm -f ./$(DEPDIR)/sid_rsd.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
 	-rm -f ./$(DEPDIR)/sid_springboard.Plo
 	-rm -f ./$(DEPDIR)/sid_srp.Plo
+	-rm -f ./$(DEPDIR)/sid_srp6a.Plo
+	-rm -f ./$(DEPDIR)/sid_stream.Plo
 	-rm -f ./$(DEPDIR)/sid_syslog.Plo
+	-rm -f ./$(DEPDIR)/sid_tcpstack.Plo
+	-rm -f ./$(DEPDIR)/sid_tunnel.Plo
+	-rm -f ./$(DEPDIR)/sid_wirejson.Plo
+	-rm -f ./$(DEPDIR)/sid_xpc.Plo
 	-rm -f ./$(DEPDIR)/sid_zsign.Plo
 	-rm -f ./$(DEPDIR)/syslog_relay.Plo
 	-rm -f ./$(DEPDIR)/webinspector.Plo

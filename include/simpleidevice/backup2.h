@@ -65,6 +65,13 @@ typedef struct {
 	int verbose;                   /**< emit informational log messages */
 
 	/**
+	 * Optional backup FactoryInfo dictionary. When non-NULL, replaces the
+	 * automatically generated Info.plist for BACKUP. Pass an empty
+	 * Applications dictionary to skip app containers.
+	 */
+	plist_t factory_info;
+
+	/**
 	 * Optional payload filter for BACKUP (and incremental refreshes).
 	 *
 	 * Called once per payload the device offers, before anything is written.

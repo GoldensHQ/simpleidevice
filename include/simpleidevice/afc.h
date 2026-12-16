@@ -87,6 +87,50 @@ SIMPLEIDEVICE_API sid_error_t sid_afc_stat(sid_afc_t *afc,
                                            const char *path,
                                            sid_afc_file_info_t *info);
 
+/** Volume information reported by the AFC service. */
+typedef struct {
+	char *model;       /**< volume model, caller frees with sid_free() */
+	uint64_t total_bytes;
+	uint64_t free_bytes;
+	uint64_t block_size;
+} sid_afc_device_info_t;
+
+/** Reads volume information (Model, FSTotalBytes, FSFreeBytes, FSBlockSize). */
+SIMPLEIDEVICE_API sid_error_t sid_afc_get_device_info(sid_afc_t *afc,
+                                                      sid_afc_device_info_t *info);
+
+/** Frees the model string in a sid_afc_device_info_t. */
+SIMPLEIDEVICE_API void sid_afc_device_info_free(sid_afc_device_info_t *info);
+
+/** Reads the symlink target for a path (caller frees with sid_free()). */
+SIMPLEIDEVICE_API sid_error_t sid_afc_get_link_target(sid_afc_t *afc,
+                                                      const char *path,
+                                                      char **target);
+
+/** Opens a streaming file handle. mode: 1 = read, 4 = write/truncate. */
+SIMPLEIDEVICE_API sid_error_t sid_afc_stream_open(sid_afc_t *afc,
+                                                  const char *path,
+                                                  int mode,
+                                                  uint64_t *handle);
+
+/** Reads a chunk from an open streaming file handle. */
+SIMPLEIDEVICE_API sid_error_t sid_afc_stream_read(sid_afc_t *afc,
+                                                  uint64_t handle,
+                                                  void *buffer,
+                                                  uint32_t length,
+                                                  uint32_t *read_bytes);
+
+/** Writes a chunk to an open streaming file handle. */
+SIMPLEIDEVICE_API sid_error_t sid_afc_stream_write(sid_afc_t *afc,
+                                                   uint64_t handle,
+                                                   const void *buffer,
+                                                   uint32_t length,
+                                                   uint32_t *written_bytes);
+
+/** Closes an open streaming file handle. */
+SIMPLEIDEVICE_API sid_error_t sid_afc_stream_close(sid_afc_t *afc,
+                                                   uint64_t handle);
+
 /** Sets @p exists to 1 when @p path is present on the device. */
 SIMPLEIDEVICE_API sid_error_t sid_afc_exists(sid_afc_t *afc,
                                              const char *path,

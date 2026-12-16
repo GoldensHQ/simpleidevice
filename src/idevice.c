@@ -427,7 +427,7 @@ static idevice_t idevice_from_mux_device(usbmuxd_device_info_t *muxdev)
 	if (!muxdev)
 		return NULL;
 
-	idevice_t device = (idevice_t)malloc(sizeof(struct idevice_private));
+	idevice_t device = (idevice_t)calloc(1, sizeof(struct idevice_private));
 	if (!device)
 		return NULL;
 
@@ -508,6 +508,9 @@ idevice_error_t idevice_free(idevice_t device)
 	ret = IDEVICE_E_SUCCESS;
 
 	free(device->udid);
+	if (device->pair_record) {
+		plist_free(device->pair_record);
+	}
 
 	if (device->conn_data) {
 		free(device->conn_data);
@@ -516,10 +519,66 @@ idevice_error_t idevice_free(idevice_t device)
 	return ret;
 }
 
+void idevice_set_custom_transport(idevice_t device, const struct idevice_custom_ops *ops, void *ctx)
+{
+	if (!device) {
+		return;
+	}
+	device->custom_ops = ops;
+	device->custom_data = ctx;
+}
+
+void idevice_set_pair_record(idevice_t device, plist_t pair_record)
+{
+	if (!device) {
+		return;
+	}
+	if (device->pair_record) {
+		plist_free(device->pair_record);
+	}
+	device->pair_record = pair_record ? plist_copy(pair_record) : NULL;
+}
+
+userpref_error_t idevice_get_pair_record(idevice_t device, plist_t *pair_record)
+{
+	if (!device || !pair_record) {
+		return USERPREF_E_INVALID_ARG;
+	}
+	if (device->pair_record) {
+		*pair_record = plist_copy(device->pair_record);
+		return USERPREF_E_SUCCESS;
+	}
+	return userpref_read_pair_record(device->udid, pair_record);
+}
+
 idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connection_t *connection)
 {
 	if (!device) {
 		return IDEVICE_E_INVALID_ARG;
+	}
+
+	if (device->custom_ops && device->custom_ops->connect) {
+		void *custom_ctx = NULL;
+		idevice_connection_t new_connection;
+		if (device->custom_ops->connect(device->custom_data, port, &custom_ctx) != 0) {
+			return IDEVICE_E_CONNREFUSED;
+		}
+		new_connection = (idevice_connection_t)calloc(1, sizeof(struct idevice_connection_private));
+		if (!new_connection) {
+			if (device->custom_ops->close) {
+				device->custom_ops->close(custom_ctx);
+			}
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		new_connection->type = CONNECTION_USBMUXD;
+		new_connection->data = NULL;
+		new_connection->device = device;
+		new_connection->ssl_recv_timeout = (unsigned int)-1;
+		new_connection->status = IDEVICE_E_SUCCESS;
+		new_connection->custom_ctx = custom_ctx;
+		new_connection->custom_ops = device->custom_ops;
+		*connection = new_connection;
+		return IDEVICE_E_SUCCESS;
 	}
 
 	if (device->conn_type == CONNECTION_USBMUXD) {
@@ -536,7 +595,7 @@ idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connect
 			}
 			return IDEVICE_E_UNKNOWN_ERROR;
 		}
-		idevice_connection_t new_connection = (idevice_connection_t)malloc(sizeof(struct idevice_connection_private));
+		idevice_connection_t new_connection = (idevice_connection_t)calloc(1, sizeof(struct idevice_connection_private));
 		new_connection->type = CONNECTION_USBMUXD;
 		new_connection->data = (void*)(uintptr_t)sfd;
 		new_connection->ssl_data = NULL;
@@ -581,7 +640,7 @@ idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connect
 			return IDEVICE_E_NO_DEVICE;
 		}
 
-		idevice_connection_t new_connection = (idevice_connection_t)malloc(sizeof(struct idevice_connection_private));
+		idevice_connection_t new_connection = (idevice_connection_t)calloc(1, sizeof(struct idevice_connection_private));
 		new_connection->type = CONNECTION_NETWORK;
 		new_connection->data = (void*)(uintptr_t)sfd;
 		new_connection->ssl_data = NULL;
@@ -601,6 +660,15 @@ idevice_error_t idevice_disconnect(idevice_connection_t connection)
 {
 	if (!connection) {
 		return IDEVICE_E_INVALID_ARG;
+	}
+	if (connection->custom_ops) {
+		if (connection->custom_ops->close) {
+			connection->custom_ops->close(connection->custom_ctx);
+		}
+		connection->custom_ctx = NULL;
+		connection->custom_ops = NULL;
+		free(connection);
+		return IDEVICE_E_SUCCESS;
 	}
 	/* shut down ssl if enabled */
 	if (connection->ssl_data) {
@@ -632,6 +700,16 @@ static idevice_error_t internal_connection_send(idevice_connection_t connection,
 {
 	if (!connection || !data) {
 		return IDEVICE_E_INVALID_ARG;
+	}
+
+	if (connection->custom_ops) {
+		if (!connection->custom_ops->write
+		    || connection->custom_ops->write(connection->custom_ctx, data, len) != 0) {
+			*sent_bytes = 0;
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		*sent_bytes = len;
+		return IDEVICE_E_SUCCESS;
 	}
 
 	if (connection->type == CONNECTION_USBMUXD) {
@@ -752,6 +830,21 @@ static idevice_error_t internal_connection_receive_timeout(idevice_connection_t 
 		return IDEVICE_E_INVALID_ARG;
 	}
 
+	if (connection->custom_ops) {
+		long received;
+		(void)timeout;
+		if (!connection->custom_ops->read) {
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		received = connection->custom_ops->read(connection->custom_ctx, data, len);
+		if (received <= 0) {
+			*recv_bytes = 0;
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		*recv_bytes = (uint32_t)received;
+		return IDEVICE_E_SUCCESS;
+	}
+
 	if (connection->type == CONNECTION_USBMUXD) {
 		int conn_error = usbmuxd_recv_timeout((int)(uintptr_t)connection->data, data, len, recv_bytes, timeout);
 		idevice_error_t error = socket_recv_to_idevice_error(conn_error, len, *recv_bytes);
@@ -848,12 +941,25 @@ idevice_error_t idevice_connection_receive_timeout(idevice_connection_t connecti
  */
 static idevice_error_t internal_connection_receive(idevice_connection_t connection, char *data, uint32_t len, uint32_t *recv_bytes)
 {
-	if (!connection) {
+		if (!connection) {
 		return IDEVICE_E_INVALID_ARG;
 	}
-
+	if (connection->custom_ops) {
+		long received;
+		if (!connection->custom_ops->read) {
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		received = connection->custom_ops->read(connection->custom_ctx, data, len);
+		if (received <= 0) {
+			*recv_bytes = 0;
+			return IDEVICE_E_UNKNOWN_ERROR;
+		}
+		*recv_bytes = (uint32_t)received;
+		return IDEVICE_E_SUCCESS;
+	}
 	if (connection->type == CONNECTION_USBMUXD) {
 		int res = usbmuxd_recv((int)(uintptr_t)connection->data, data, len, recv_bytes);
+
 		if (res < 0) {
 			debug_info("ERROR: usbmuxd_recv returned %d (%s)", res, strerror(-res));
 			return IDEVICE_E_UNKNOWN_ERROR;
@@ -911,6 +1017,9 @@ idevice_error_t idevice_connection_get_fd(idevice_connection_t connection, int *
 {
 	if (!connection || !fd) {
 		return IDEVICE_E_INVALID_ARG;
+	}
+	if (connection->custom_ops) {
+		return IDEVICE_E_UNKNOWN_ERROR;
 	}
 
 	if (connection->type == CONNECTION_USBMUXD) {
@@ -1209,9 +1318,9 @@ idevice_error_t idevice_connection_enable_ssl(idevice_connection_t connection)
 	idevice_error_t ret = IDEVICE_E_SSL_ERROR;
 	plist_t pair_record = NULL;
 
-	userpref_error_t uerr = userpref_read_pair_record(connection->device->udid, &pair_record);
+	userpref_error_t uerr = idevice_get_pair_record(connection->device, &pair_record);
 	if (uerr != USERPREF_E_SUCCESS) {
-		debug_info("ERROR: Failed enabling SSL. Unable to read pair record for udid %s (%d)", connection->device->udid, uerr);
+		debug_info("ERROR: Failed enabling SSL. Unable to read pair record for udid %s (%d)", connection->device->udid ? connection->device->udid : "", uerr);
 		return ret;
 	}
 

@@ -4,20 +4,23 @@ from __future__ import annotations
 
 import ctypes
 import os
+from contextlib import ExitStack
 from typing import Any, Callable, Optional
 
 from .. import errors
 from .._api import (
     LOG_CB,
     NOTIFICATION_CB,
+    PROGRESS_CB,
     TEXT_CB,
     c_handle,
     c_int,
+    c_size,
     c_uint32,
     c_uint64,
     lib,
 )
-from .._plist import c_plist, string_array, to_python
+from .._plist import c_plist, from_python, string_array, to_python
 from .afc import _NativeAfcService as AfcService
 
 
@@ -425,10 +428,453 @@ def _log_bridge(callback: Optional[Callable[[str], None]]):
     return c_callback, None, c_callback
 
 
+class MisagentService(_Service):
+    """``com.apple.misagent``: provisioning profile management."""
+
+    _free = "sid_misagent_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_misagent_new(device.handle, ctypes.byref(self._handle)))
+
+    def install(self, profile: bytes) -> None:
+        data = bytes(profile)
+        buffer = ctypes.create_string_buffer(data, len(data))
+        errors.check(lib().sid_misagent_install(self.handle, buffer, len(data)))
+
+    install_profile = install
+
+    def remove(self, profile_id: str) -> None:
+        errors.check(
+            lib().sid_misagent_remove(self.handle, profile_id.encode("utf-8"))
+        )
+
+    remove_profile = remove
+
+    def copy_all(self) -> Any:
+        node = c_plist()
+        errors.check(lib().sid_misagent_copy_all(self.handle, ctypes.byref(node)))
+        return to_python(node)
+
+    def copy(self) -> Any:
+        node = c_plist()
+        errors.check(lib().sid_misagent_copy(self.handle, ctypes.byref(node)))
+        return to_python(node)
+
+    @property
+    def status(self) -> int:
+        return int(lib().sid_misagent_status(self.handle))
+
+
+class MounterService(_Service):
+    """``com.apple.mobile.mobile_image_mounter``: disk image mounting."""
+
+    _free = "sid_mounter_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_mounter_new(device.handle, ctypes.byref(self._handle)))
+
+    def copy_devices(self) -> Any:
+        node = c_plist()
+        errors.check(lib().sid_mounter_copy_devices(self.handle, ctypes.byref(node)))
+        return to_python(node)
+
+    devices = copy_devices
+
+    def lookup_image(self, image_type: str) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_mounter_lookup_image(
+                self.handle, image_type.encode("utf-8"), ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def is_image_mounted(self, image_type: str) -> bool:
+        mounted = c_int()
+        errors.check(
+            lib().sid_mounter_is_image_mounted(
+                self.handle, image_type.encode("utf-8"), ctypes.byref(mounted)
+            )
+        )
+        return bool(mounted.value)
+
+    def upload_image(
+        self,
+        image_type: str,
+        image: bytes,
+        signature: bytes = b"",
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> None:
+        image_data = bytes(image)
+        signature_data = bytes(signature)
+        image_buffer = ctypes.create_string_buffer(image_data, len(image_data))
+        if signature_data:
+            signature_buffer = ctypes.create_string_buffer(
+                signature_data, len(signature_data)
+            )
+            signature_ptr: Any = signature_buffer
+        else:
+            signature_buffer = None
+            signature_ptr = None
+        callback: Any = None
+        if progress is not None:
+            def bridge(done: int, total: int, _user: Any) -> None:
+                progress(done, total)
+
+            callback = PROGRESS_CB(bridge)
+        errors.check(
+            lib().sid_mounter_upload_image(
+                self.handle,
+                image_type.encode("utf-8"),
+                image_buffer,
+                len(image_data),
+                signature_ptr,
+                len(signature_data),
+                callback,
+                None,
+            )
+        )
+        del signature_buffer, callback
+
+    def mount_image(
+        self,
+        image_type: str,
+        signature: bytes = b"",
+        trust_cache: Optional[bytes] = None,
+        info_plist: Any = None,
+        options: Any = None,
+    ) -> Any:
+        signature_data = bytes(signature)
+        signature_buffer = (
+            ctypes.create_string_buffer(signature_data, len(signature_data))
+            if signature_data
+            else None
+        )
+        trust_data = bytes(trust_cache) if trust_cache else b""
+        trust_buffer = (
+            ctypes.create_string_buffer(trust_data, len(trust_data))
+            if trust_data
+            else None
+        )
+        result = c_plist()
+        with ExitStack() as stack:
+            info_owner = (
+                stack.enter_context(from_python(info_plist))
+                if info_plist is not None
+                else None
+            )
+            options_owner = (
+                stack.enter_context(from_python(options))
+                if options is not None
+                else None
+            )
+            errors.check(
+                lib().sid_mounter_mount_image(
+                    self.handle,
+                    image_type.encode("utf-8"),
+                    signature_buffer if signature_buffer is not None else None,
+                    len(signature_data),
+                    trust_buffer if trust_buffer is not None else None,
+                    len(trust_data),
+                    info_owner.node if info_owner is not None else None,
+                    options_owner.node if options_owner is not None else None,
+                    ctypes.byref(result),
+                )
+            )
+        del signature_buffer, trust_buffer
+        return to_python(result) if result.value else None
+
+    def mount_path(
+        self,
+        image_path: str,
+        image_type: str,
+        signature: bytes = b"",
+        options: Any = None,
+    ) -> Any:
+        signature_data = bytes(signature)
+        signature_buffer = (
+            ctypes.create_string_buffer(signature_data, len(signature_data))
+            if signature_data
+            else None
+        )
+        result = c_plist()
+        with ExitStack() as stack:
+            options_owner = (
+                stack.enter_context(from_python(options))
+                if options is not None
+                else None
+            )
+            errors.check(
+                lib().sid_mounter_mount_path(
+                    self.handle,
+                    image_path.encode("utf-8"),
+                    image_type.encode("utf-8"),
+                    signature_buffer if signature_buffer is not None else None,
+                    len(signature_data),
+                    options_owner.node if options_owner is not None else None,
+                    ctypes.byref(result),
+                )
+            )
+        del signature_buffer
+        return to_python(result) if result.value else None
+
+    def unmount_image(self, mount_path: str) -> None:
+        errors.check(
+            lib().sid_mounter_unmount_image(
+                self.handle, mount_path.encode("utf-8")
+            )
+        )
+
+    def hangup(self) -> None:
+        errors.check(lib().sid_mounter_hangup(self.handle))
+
+    def query_developer_mode(self) -> bool:
+        enabled = c_int()
+        errors.check(
+            lib().sid_mounter_query_developer_mode(self.handle, ctypes.byref(enabled))
+        )
+        return bool(enabled.value)
+
+    def query_nonce(self, image_type: Optional[str] = None) -> bytes:
+        pointer = ctypes.c_void_p()
+        size = c_size()
+        errors.check(
+            lib().sid_mounter_query_nonce(
+                self.handle,
+                image_type.encode("utf-8") if image_type is not None else None,
+                ctypes.byref(pointer),
+                ctypes.byref(size),
+            )
+        )
+        return _consume_buffer(pointer, c_uint64(size.value))
+
+    def query_personalization_identifiers(self, image_type: Optional[str] = None) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_mounter_query_personalization_identifiers(
+                self.handle,
+                image_type.encode("utf-8") if image_type is not None else None,
+                ctypes.byref(node),
+            )
+        )
+        return to_python(node)
+
+    def query_personalization_manifest(
+        self, image_type: str, signature: bytes
+    ) -> bytes:
+        data = bytes(signature)
+        buffer = ctypes.create_string_buffer(data, len(data))
+        pointer = ctypes.c_void_p()
+        size = c_size()
+        errors.check(
+            lib().sid_mounter_query_personalization_manifest(
+                self.handle,
+                image_type.encode("utf-8"),
+                buffer,
+                len(data),
+                ctypes.byref(pointer),
+                ctypes.byref(size),
+            )
+        )
+        del buffer
+        return _consume_buffer(pointer, c_uint64(size.value))
+
+    def roll_personalization_nonce(self) -> None:
+        errors.check(lib().sid_mounter_roll_personalization_nonce(self.handle))
+
+    def roll_cryptex_nonce(self) -> None:
+        errors.check(lib().sid_mounter_roll_cryptex_nonce(self.handle))
+
+    def mount_personalized(
+        self,
+        image: bytes,
+        trust_cache: bytes = b"",
+        build_manifest: bytes = b"",
+        info_plist: Any = None,
+        unique_chip_id: int = 0,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> None:
+        """Mounts a personalized Developer Disk Image (queries TSS if needed)."""
+        image_data = bytes(image)
+        trust_data = bytes(trust_cache)
+        manifest_data = bytes(build_manifest)
+        image_buffer = ctypes.create_string_buffer(image_data, len(image_data))
+        trust_buffer = (
+            ctypes.create_string_buffer(trust_data, len(trust_data))
+            if trust_data
+            else None
+        )
+        manifest_buffer = (
+            ctypes.create_string_buffer(manifest_data, len(manifest_data))
+            if manifest_data
+            else None
+        )
+        callback: Any = None
+        if progress is not None:
+            def bridge(done: int, total: int, _user: Any) -> None:
+                progress(done, total)
+
+            callback = PROGRESS_CB(bridge)
+        with ExitStack() as stack:
+            info_owner = (
+                stack.enter_context(from_python(info_plist))
+                if info_plist is not None
+                else None
+            )
+            errors.check(
+                lib().sid_mounter_mount_personalized(
+                    self.handle,
+                    image_buffer,
+                    len(image_data),
+                    trust_buffer if trust_buffer is not None else None,
+                    len(trust_data),
+                    manifest_buffer if manifest_buffer is not None else None,
+                    len(manifest_data),
+                    info_owner.node if info_owner is not None else None,
+                    unique_chip_id,
+                    callback,
+                    None,
+                )
+            )
+        del image_buffer, trust_buffer, manifest_buffer, callback
+
+
+# pymobiledevice3 name.
+MobileImageMounterService = MounterService
+
+
+class HeartbeatService(_Service):
+    """``com.apple.mobile.heartbeat``: connection keep-alive."""
+
+    _free = "sid_heartbeat_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_heartbeat_new(device.handle, ctypes.byref(self._handle)))
+
+    def send(self, value: Any) -> None:
+        with from_python(value) as owner:
+            errors.check(lib().sid_heartbeat_send(self.handle, owner.node))
+
+    def receive(self, timeout_ms: int = 1000) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_heartbeat_receive(self.handle, timeout_ms, ctypes.byref(node))
+        )
+        return to_python(node)
+
+    def get_marco(self, timeout_ms: int = 1000) -> int:
+        interval = c_uint64()
+        errors.check(
+            lib().sid_heartbeat_get_marco(
+                self.handle, timeout_ms, ctypes.byref(interval)
+            )
+        )
+        return int(interval.value)
+
+    def send_polo(self) -> None:
+        errors.check(lib().sid_heartbeat_send_polo(self.handle))
+
+    def perform(self, timeout_ms: int = 1000) -> int:
+        interval = c_uint64()
+        errors.check(
+            lib().sid_heartbeat_perform(
+                self.handle, timeout_ms, ctypes.byref(interval)
+            )
+        )
+        return int(interval.value)
+
+
+class DebugserverService(_Service):
+    """``com.apple.debugserver``: debug server and GDB remote commands."""
+
+    _free = "sid_debugserver_free"
+
+    def __init__(self, device: Any, service_name: Optional[str] = None):
+        self._service_name = service_name
+        super().__init__(device)
+
+    def _open(self, device: Any) -> None:
+        if self._service_name is not None:
+            errors.check(
+                lib().sid_debugserver_new_service(
+                    device.handle,
+                    self._service_name.encode("utf-8"),
+                    ctypes.byref(self._handle),
+                )
+            )
+        else:
+            errors.check(
+                lib().sid_debugserver_new(device.handle, ctypes.byref(self._handle))
+            )
+
+    @staticmethod
+    def _argv(arguments: Any):
+        items = [
+            arg.encode("utf-8") if isinstance(arg, str) else bytes(arg)
+            for arg in arguments
+        ]
+        if not items:
+            return None, 0
+        return (ctypes.c_char_p * len(items))(*items), len(items)
+
+    @staticmethod
+    def _take_response(raw: ctypes.c_char_p) -> Optional[str]:
+        try:
+            return raw.value.decode("utf-8", "replace") if raw.value else None
+        finally:
+            if raw.value:
+                lib().sid_free(raw)
+
+    def send_command(self, name: str, argv: Any = ()) -> Optional[str]:
+        array, count = self._argv(argv)
+        raw = ctypes.c_char_p()
+        errors.check(
+            lib().sid_debugserver_send_command(
+                self.handle,
+                name.encode("utf-8"),
+                array,
+                count,
+                ctypes.byref(raw),
+            )
+        )
+        del array
+        return self._take_response(raw)
+
+    def set_argv(self, argv: Any) -> Optional[str]:
+        array, count = self._argv(argv)
+        raw = ctypes.c_char_p()
+        errors.check(
+            lib().sid_debugserver_set_argv(
+                self.handle, array, count, ctypes.byref(raw)
+            )
+        )
+        del array
+        return self._take_response(raw)
+
+    def set_environment(self, env: str) -> Optional[str]:
+        raw = ctypes.c_char_p()
+        errors.check(
+            lib().sid_debugserver_set_environment(
+                self.handle, env.encode("utf-8"), ctypes.byref(raw)
+            )
+        )
+        return self._take_response(raw)
+
+    def set_ack_mode(self, enabled: bool) -> None:
+        errors.check(
+            lib().sid_debugserver_set_ack_mode(self.handle, 1 if enabled else 0)
+        )
+
+
 __all__ = [
+    "DebugserverService",
     "DiagnosticsService",
+    "HeartbeatService",
     "HouseArrestService",
     "InstallationProxyService",
+    "MisagentService",
+    "MobileImageMounterService",
+    "MounterService",
     "NotificationProxyService",
     "ScreenshotService",
     "SpringBoardService",
