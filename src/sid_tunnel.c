@@ -253,14 +253,12 @@ static sid_json_t *rp_receive_json(struct rp_session *session)
 static void rp_send_plain(struct rp_session *session, sid_json_t *payload)
 {
 	sid_json_t *envelope = sid_json_new_object();
-	sid_json_t *message = sid_json_new_object();
 	sid_json_t *plain = sid_json_new_object();
 	sid_json_t *box = sid_json_new_object();
 
 	sid_json_object_set(box, "_0", payload);
 	sid_json_object_set(plain, "plain", box);
-	sid_json_object_set(message, "message", plain);
-	sid_json_object_set(envelope, "message", message);
+	sid_json_object_set(envelope, "message", plain);
 	sid_json_object_set(envelope, "originatedBy", sid_json_new_string("host"));
 	sid_json_object_set(envelope, "sequenceNumber", sid_json_new_uint(session->sequence));
 	if (rp_send_json(session, envelope) != 0) {
@@ -275,7 +273,6 @@ static void rp_send_encrypted(struct rp_session *session, const uint8_t *ciphert
 {
 	char *b64 = sid_base64_encode(ciphertext, length);
 	sid_json_t *envelope;
-	sid_json_t *message;
 	sid_json_t *stream;
 	sid_json_t *box;
 
@@ -283,14 +280,12 @@ static void rp_send_encrypted(struct rp_session *session, const uint8_t *ciphert
 		return;
 	}
 	envelope = sid_json_new_object();
-	message = sid_json_new_object();
 	stream = sid_json_new_object();
 	box = sid_json_new_object();
 	sid_json_object_set(box, "_0", sid_json_new_string(b64));
 	free(b64);
 	sid_json_object_set(stream, "streamEncrypted", box);
-	sid_json_object_set(message, "message", stream);
-	sid_json_object_set(envelope, "message", message);
+	sid_json_object_set(envelope, "message", stream);
 	sid_json_object_set(envelope, "originatedBy", sid_json_new_string("host"));
 	sid_json_object_set(envelope, "sequenceNumber", sid_json_new_uint(session->sequence));
 	if (rp_send_json(session, envelope) != 0) {
@@ -329,7 +324,6 @@ static sid_error_t rp_send_pairing_data(struct rp_session *session,
                                         int start_new_session)
 {
 	char *b64 = sid_base64_encode(tlv, tlv_len);
-	sid_json_t *request;
 	sid_json_t *event;
 	sid_json_t *event_zero;
 	sid_json_t *pairing_data;
@@ -339,7 +333,6 @@ static sid_error_t rp_send_pairing_data(struct rp_session *session,
 	if (!b64) {
 		return sid_fail(SID_E_NO_MEMORY, "base64 allocation failed");
 	}
-	request = sid_json_new_object();
 	event = sid_json_new_object();
 	event_zero = sid_json_new_object();
 	pairing_data = sid_json_new_object();
@@ -353,9 +346,7 @@ static sid_error_t rp_send_pairing_data(struct rp_session *session,
 	sid_json_object_set(pairing_data, "pairingData", pairing_zero);
 	sid_json_object_set(event_zero, "_0", pairing_data);
 	sid_json_object_set(event, "event", event_zero);
-	rp_send_plain(session, request ? event : event);
-	/* `request` was an empty holder; free it without touching `event`. */
-	sid_json_free(request);
+	rp_send_plain(session, event);
 	return SID_E_SUCCESS;
 }
 
@@ -514,9 +505,9 @@ static sid_error_t rp_validate_pairing(struct rp_session *session, const sid_rp_
 	if (sid_crypto_x25519_shared(x_private, peer_public, session->shared_secret) != 0) {
 		return sid_fail(SID_E_CRYPTO, "X25519 shared secret failed");
 	}
-	if (sid_crypto_hkdf_sha512("Pair-Verify-Encrypt-Salt", 21,
+	if (sid_crypto_hkdf_sha512("Pair-Verify-Encrypt-Salt", 24,
 	                           session->shared_secret, 32,
-	                           "Pair-Verify-Encrypt-Info", 23,
+	                           "Pair-Verify-Encrypt-Info", 24,
 	                           derived, 32) != 0) {
 		return sid_fail(SID_E_CRYPTO, "HKDF failed");
 	}
@@ -686,7 +677,6 @@ static sid_error_t rp_create_listener(struct rp_session *session, uint16_t *port
 	sid_json_t *request = sid_json_new_object();
 	sid_json_t *request_zero = sid_json_new_object();
 	sid_json_t *create = sid_json_new_object();
-	sid_json_t *create_zero = sid_json_new_object();
 	sid_json_t *response;
 	sid_json_t *listener;
 	sid_json_t *port_node;
@@ -698,14 +688,12 @@ static sid_error_t rp_create_listener(struct rp_session *session, uint16_t *port
 		sid_json_free(request);
 		sid_json_free(request_zero);
 		sid_json_free(create);
-		sid_json_free(create_zero);
 		return sid_fail(SID_E_NO_MEMORY, "base64 allocation failed");
 	}
 	sid_json_object_set(create, "key", sid_json_new_string(key_b64));
 	sid_json_object_set(create, "transportProtocolType", sid_json_new_string("tcp"));
 	free(key_b64);
-	sid_json_object_set(create_zero, "_0", create);
-	sid_json_object_set(request_zero, "createListener", create_zero);
+	sid_json_object_set(request_zero, "createListener", create);
 	sid_json_object_set(request, "_0", request_zero);
 	sid_json_object_set(top, "request", request);
 	response = rp_send_receive_encrypted(session, top);

@@ -64,7 +64,7 @@ final class CallbackBox<Value> {
 }
 
 func callbackUserPointer<Value>(_ box: CallbackBox<Value>) -> UnsafeMutableRawPointer {
-    Unmanaged.passUnretained(box).toOpaque()
+    Unmanaged.passRetained(box).toOpaque()
 }
 
 func callbackBox<Value>(_ user: UnsafeMutableRawPointer?, as type: Value.Type) -> CallbackBox<Value>? {

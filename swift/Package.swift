@@ -36,6 +36,10 @@ let package = Package(
             linkerSettings: [
                 .linkedLibrary("imobiledevice-1.0"),
                 .linkedLibrary("plist-2.0"),
+                .linkedLibrary("curl"),
+                .linkedLibrary("ssl"),
+                .linkedLibrary("crypto"),
+                .linkedLibrary("z"),
                 .unsafeFlags(["-L\(libraryDirectory)", "-Xlinker", "-rpath", "-Xlinker", libraryDirectory]),
             ]
         ),

@@ -278,15 +278,13 @@ static sid_json_t *rp_receive_json(rp_channel_t *channel)
 static void rp_send_plain(rp_channel_t *channel, sid_json_t *payload)
 {
 	sid_json_t *envelope = sid_json_new_object();
-	sid_json_t *message = sid_json_new_object();
 	sid_json_t *plain = sid_json_new_object();
 	sid_json_t *box = sid_json_new_object();
 	const char *origin = channel->origin ? channel->origin : "host";
 
 	sid_json_object_set(box, "_0", payload);
 	sid_json_object_set(plain, "plain", box);
-	sid_json_object_set(message, "message", plain);
-	sid_json_object_set(envelope, "message", message);
+	sid_json_object_set(envelope, "message", plain);
 	sid_json_object_set(envelope, "originatedBy", sid_json_new_string(origin));
 	sid_json_object_set(envelope, "sequenceNumber", sid_json_new_uint(channel->sequence));
 	if (rp_send_json(channel, envelope) != 0) {
@@ -344,7 +342,6 @@ static sid_error_t rp_send_pairing_data(rp_channel_t *channel,
                                         int start_new_session)
 {
 	char *b64 = sid_base64_encode(tlv, tlv_len);
-	sid_json_t *payload;
 	sid_json_t *event;
 	sid_json_t *event_zero;
 	sid_json_t *pairing_data;
@@ -354,7 +351,6 @@ static sid_error_t rp_send_pairing_data(rp_channel_t *channel,
 	if (!b64) {
 		return sid_fail(SID_E_NO_MEMORY, "base64 allocation failed");
 	}
-	payload = sid_json_new_object();
 	event = sid_json_new_object();
 	event_zero = sid_json_new_object();
 	pairing_data = sid_json_new_object();
@@ -371,7 +367,7 @@ static sid_error_t rp_send_pairing_data(rp_channel_t *channel,
 	sid_json_object_set(pairing_data, "pairingData", pairing_zero);
 	sid_json_object_set(event_zero, "_0", pairing_data);
 	sid_json_object_set(event, "event", event_zero);
-	rp_send_plain(channel, payload);
+	rp_send_plain(channel, event);
 	return SID_E_SUCCESS;
 }
 
@@ -1174,9 +1170,9 @@ static sid_error_t rp_validate_pairing(rp_channel_t *channel, const sid_rp_pairi
 		if (sid_crypto_x25519_shared(x_private, peer_public, shared) != 0) {
 			return sid_fail(SID_E_CRYPTO, "X25519 shared secret failed");
 		}
-		if (sid_crypto_hkdf_sha512("Pair-Verify-Encrypt-Salt", 21,
+		if (sid_crypto_hkdf_sha512("Pair-Verify-Encrypt-Salt", 24,
 		                           shared, 32,
-		                           "Pair-Verify-Encrypt-Info", 23,
+		                           "Pair-Verify-Encrypt-Info", 24,
 		                           derived, 32) != 0) {
 			return sid_fail(SID_E_CRYPTO, "HKDF failed");
 		}
@@ -1463,9 +1459,9 @@ static sid_error_t rp_client_pair_setup(rp_channel_t *channel,
 		}
 		/* sid_rp_pairing_recreate_keys replaces the key pair. */
 		memcpy(private_copy, sid_rp_pairing_private_key(pairing), 32);
-		if (sid_crypto_hkdf_sha512("Pair-Setup-Controller-Sign-Salt", 30,
+		if (sid_crypto_hkdf_sha512("Pair-Setup-Controller-Sign-Salt", 31,
 		                           client.key, sizeof(client.key),
-		                           "Pair-Setup-Controller-Sign-Info", 30,
+		                           "Pair-Setup-Controller-Sign-Info", 31,
 		                           sign_key, 32) != 0) {
 			return sid_fail(SID_E_CRYPTO, "HKDF controller sign key failed");
 		}
@@ -2027,9 +2023,9 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 				sid_rp_peer_device_free(peer);
 				return sid_fail(SID_E_INVALID_ARG, "pairable host: invalid pairing");
 			}
-			if (sid_crypto_hkdf_sha512("Pair-Setup-Accessory-Sign-Salt", 31,
+			if (sid_crypto_hkdf_sha512("Pair-Setup-Accessory-Sign-Salt", 30,
 			                           server.key, sizeof(server.key),
-			                           "Pair-Setup-Accessory-Sign-Info", 31,
+			                           "Pair-Setup-Accessory-Sign-Info", 30,
 			                           accessory_x, 32) != 0) {
 				sid_rp_peer_device_free(peer);
 				return sid_fail(SID_E_CRYPTO, "HKDF accessory sign key failed");
