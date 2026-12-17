@@ -130,7 +130,10 @@ sid_error_t sid_instproxy_list_apps(sid_instproxy_t *proxy, plist_t *apps)
 	}
 	*apps = NULL;
 
-	error = instproxy_browse(proxy->client, NULL, apps);
+	plist_t options = plist_new_dict();
+	plist_dict_set_item(options, "ApplicationType", plist_new_string("Any"));
+	error = instproxy_browse(proxy->client, options, apps);
+	plist_free(options);
 	if (error != INSTPROXY_E_SUCCESS) {
 		*apps = NULL;
 		return sid_fail(sid_map_instproxy_error(error),
@@ -151,7 +154,10 @@ sid_error_t sid_instproxy_lookup(sid_instproxy_t *proxy,
 	}
 	*result = NULL;
 
-	error = instproxy_lookup(proxy->client, (const char **)bundle_ids, NULL, result);
+	plist_t options = plist_new_dict();
+	plist_dict_set_item(options, "ApplicationType", plist_new_string("Any"));
+	error = instproxy_lookup(proxy->client, (const char **)bundle_ids, options, result);
+	plist_free(options);
 	if (error != INSTPROXY_E_SUCCESS) {
 		*result = NULL;
 		return sid_fail(sid_map_instproxy_error(error),

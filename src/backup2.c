@@ -520,11 +520,11 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, sid_device_
 
 	/* set fields we understand */
 	value_node = plist_dict_get_item(root_node, "BuildVersion");
-	plist_dict_set_item(ret, "Build Version", plist_copy(value_node));
+	plist_dict_set_item(ret, "Build Version", value_node ? plist_copy(value_node) : plist_new_string(""));
 
 	value_node = plist_dict_get_item(root_node, "DeviceName");
-	plist_dict_set_item(ret, "Device Name", plist_copy(value_node));
-	plist_dict_set_item(ret, "Display Name", plist_copy(value_node));
+	plist_dict_set_item(ret, "Device Name", value_node ? plist_copy(value_node) : plist_new_string(""));
+	plist_dict_set_item(ret, "Display Name", value_node ? plist_copy(value_node) : plist_new_string(""));
 
 	char *uuid = get_uuid();
 	plist_dict_set_item(ret, "GUID", plist_new_string(uuid));
@@ -561,13 +561,13 @@ static plist_t mobilebackup_factory_info_plist_new(const char* udid, sid_device_
 	/* FIXME Product Name */
 
 	value_node = plist_dict_get_item(root_node, "ProductType");
-	plist_dict_set_item(ret, "Product Type", plist_copy(value_node));
+	plist_dict_set_item(ret, "Product Type", value_node ? plist_copy(value_node) : plist_new_string(""));
 
 	value_node = plist_dict_get_item(root_node, "ProductVersion");
-	plist_dict_set_item(ret, "Product Version", plist_copy(value_node));
+	plist_dict_set_item(ret, "Product Version", value_node ? plist_copy(value_node) : plist_new_string(""));
 
 	value_node = plist_dict_get_item(root_node, "SerialNumber");
-	plist_dict_set_item(ret, "Serial Number", plist_copy(value_node));
+	plist_dict_set_item(ret, "Serial Number", value_node ? plist_copy(value_node) : plist_new_string(""));
 
 	/* FIXME Sync Settings? */
 
