@@ -72,7 +72,11 @@ void sid_log_write(int level, const char *format, ...)
 	to_callback = log_callback != NULL;
 	if (to_file) {
 		now = time(NULL);
+#ifdef _WIN32
+		localtime_s(&tm_now, &now);
+#else
 		localtime_r(&now, &tm_now);
+#endif
 		fprintf(log_file, "%04d-%02d-%02d %02d:%02d:%02d [%d] %s\n",
 		        tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday,
 		        tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec,

@@ -10,6 +10,7 @@
 #include "sid_internal.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,7 +19,7 @@
 #include <ws2tcpip.h>
 #include <io.h>
 #define sid_close_socket closesocket
-#define SID_SOCKET_INVALID(fd) ((fd) == INVALID_SOCKET)
+#define SID_SOCKET_INVALID(fd) ((SOCKET)(intptr_t)(fd) == INVALID_SOCKET)
 typedef int sid_socklen_t;
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
