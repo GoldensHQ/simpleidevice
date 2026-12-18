@@ -109,6 +109,7 @@ class Backup2Options(ctypes.Structure):
         ("remove_items", ctypes.c_int),
         ("skip_apps", ctypes.c_int),
         ("verbose", ctypes.c_int),
+        ("factory_info", c_plist),
         ("filter", BACKUP_FILTER_CB),
         ("filter_user", ctypes.c_void_p),
         ("progress", PROGRESS_CB),

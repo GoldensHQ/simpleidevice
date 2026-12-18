@@ -395,6 +395,7 @@ class Mobilebackup2Service:
             keep_callback = BACKUP_FILTER_CB(_keep_file)
 
         options.verbose = int(verbose)
+        options.factory_info = None
         options.filter = keep_callback
         options.filter_user = None
         options.progress = progress_cb
