@@ -11,10 +11,15 @@
 #include "sid_rsd.h"
 #include "sid_tunnel.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <netdb.h>
 #include <netinet/in.h>
-#include <stdio.h>
 #include <sys/socket.h>
+#endif
+#include <stdio.h>
 
 #include <stdlib.h>
 #include <string.h>

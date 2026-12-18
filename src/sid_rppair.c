@@ -13,14 +13,21 @@
 #include "sid_srp6a.h"
 #include "sid_wirejson.h"
 
-#include <arpa/inet.h>
 #include <errno.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define sid_socket_close closesocket
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#define sid_socket_close close
+#endif
 
 #define RPPAIRING_MAGIC "RPPairing"
 #define RPPAIRING_MAGIC_LEN 9
@@ -2162,11 +2169,11 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	address.sin_port = htons(port);
 	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0
 	    || listen(listener, 1) != 0) {
-		close(listener);
+		sid_socket_close(listener);
 		return sid_fail(SID_E_IO, "could not listen for pairable host connection");
 	}
 	if (getsockname(listener, (struct sockaddr *)&address, &address_len) != 0) {
-		close(listener);
+		sid_socket_close(listener);
 		return sid_fail(SID_E_IO, "could not read listener port");
 	}
 	if (actual_port) {
@@ -2174,25 +2181,25 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	}
 	result = sid_rp_pairing_generate(name, &pairing);
 	if (result != SID_E_SUCCESS) {
-		close(listener);
+		sid_socket_close(listener);
 		return result;
 	}
 	if (sid_crypto_random(host_alt_irk, sizeof(host_alt_irk)) != 0) {
-		close(listener);
+		sid_socket_close(listener);
 		sid_rp_pairing_free(pairing);
 		return sid_fail(SID_E_CRYPTO, "could not generate host altIRK");
 	}
 	do {
 		client_fd = accept(listener, NULL, NULL);
 	} while (client_fd < 0 && errno == EINTR);
-	close(listener);
+	sid_socket_close(listener);
 	if (client_fd < 0) {
 		sid_rp_pairing_free(pairing);
 		return sid_fail(SID_E_IO, "pairable host accept failed");
 	}
 	stream = sid_stream_from_tcp_fd(client_fd);
 	if (!stream) {
-		close(client_fd);
+		sid_socket_close(client_fd);
 		sid_rp_pairing_free(pairing);
 		return sid_fail(SID_E_NO_MEMORY, "stream allocation failed");
 	}

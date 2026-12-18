@@ -10,16 +10,32 @@
 #include "sid_internal.h"
 
 #include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <io.h>
+#define sid_close_socket closesocket
+#define SID_SOCKET_INVALID(fd) ((fd) == INVALID_SOCKET)
+typedef int sid_socklen_t;
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+#else
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#define sid_close_socket close
+#define SID_SOCKET_INVALID(fd) ((fd) < 0)
+typedef socklen_t sid_socklen_t;
+#endif
 
 #if defined(HAVE_OPENSSL)
 #include <openssl/err.h>
@@ -75,11 +91,17 @@ struct tcp_stream {
 static int tcp_read(sid_stream_t *stream, void *buffer, size_t length)
 {
 	struct tcp_stream *tcp = (struct tcp_stream *)stream->context;
+#ifdef _WIN32
+	int result;
+	do {
+		result = recv((SOCKET)tcp->fd, (char *)buffer, (int)length, 0);
+	} while (result < 0 && WSAGetLastError() == WSAEINTR);
+#else
 	ssize_t result;
-
 	do {
 		result = recv(tcp->fd, buffer, length, 0);
 	} while (result < 0 && errno == EINTR);
+#endif
 	if (result == 0) {
 		return 0;
 	}
@@ -96,10 +118,17 @@ static int tcp_write(sid_stream_t *stream, const void *buffer, size_t length)
 	size_t done = 0;
 
 	while (done < length) {
+#ifdef _WIN32
+		int result;
+		do {
+			result = send((SOCKET)tcp->fd, (const char *)(data + done), (int)(length - done), MSG_NOSIGNAL);
+		} while (result < 0 && WSAGetLastError() == WSAEINTR);
+#else
 		ssize_t result;
 		do {
 			result = send(tcp->fd, data + done, length - done, MSG_NOSIGNAL);
 		} while (result < 0 && errno == EINTR);
+#endif
 		if (result <= 0) {
 			return -1;
 		}
@@ -111,8 +140,12 @@ static int tcp_write(sid_stream_t *stream, const void *buffer, size_t length)
 static void tcp_shutdown(sid_stream_t *stream)
 {
 	struct tcp_stream *tcp = (struct tcp_stream *)stream->context;
-	if (tcp && tcp->fd >= 0) {
+	if (tcp && !SID_SOCKET_INVALID(tcp->fd)) {
+#ifdef _WIN32
+		shutdown((SOCKET)tcp->fd, SD_BOTH);
+#else
 		shutdown(tcp->fd, SHUT_RDWR);
+#endif
 	}
 }
 
@@ -120,22 +153,49 @@ static void tcp_destroy(sid_stream_t *stream)
 {
 	struct tcp_stream *tcp = (struct tcp_stream *)stream->context;
 	if (tcp) {
-		if (tcp->fd >= 0) {
-			close(tcp->fd);
+		if (!SID_SOCKET_INVALID(tcp->fd)) {
+			sid_close_socket(tcp->fd);
 			tcp->fd = -1;
 		}
 	}
 	free(stream);
 }
 
-static int connect_fd(int fd, const struct sockaddr *address, socklen_t address_len, int timeout_ms)
+static int connect_fd(int fd, const struct sockaddr *address, sid_socklen_t address_len, int timeout_ms)
 {
-	int flags;
 	int result;
 	int error = 0;
-	socklen_t error_len = sizeof(error);
+	sid_socklen_t error_len = sizeof(error);
+#ifdef _WIN32
+	u_long nonblock = 1;
+	u_long blocking = 0;
+	WSAPOLLFD pfd;
+	if (ioctlsocket((SOCKET)fd, FIONBIO, &nonblock) != 0) {
+		return -1;
+	}
+	result = connect((SOCKET)fd, address, address_len);
+	if (result < 0 && WSAGetLastError() != WSAEWOULDBLOCK && WSAGetLastError() != WSAEINPROGRESS) {
+		return -1;
+	}
+	if (result < 0) {
+		pfd.fd = (SOCKET)fd;
+		pfd.events = POLLOUT;
+		do {
+			result = WSAPoll(&pfd, 1, timeout_ms > 0 ? timeout_ms : 10000);
+		} while (result < 0 && WSAGetLastError() == WSAEINTR);
+		if (result <= 0) {
+			return -1;
+		}
+		if (getsockopt((SOCKET)fd, SOL_SOCKET, SO_ERROR, (char *)&error, &error_len) < 0 || error != 0) {
+			return -1;
+		}
+	}
+	if (ioctlsocket((SOCKET)fd, FIONBIO, &blocking) != 0) {
+		return -1;
+	}
+#else
+	int flags;
 	struct pollfd pfd;
-
 	flags = fcntl(fd, F_GETFL, 0);
 	if (flags < 0) {
 		return -1;
@@ -165,21 +225,27 @@ static int connect_fd(int fd, const struct sockaddr *address, socklen_t address_
 	if (fcntl(fd, F_SETFL, flags) < 0) {
 		return -1;
 	}
+#endif
 	return 0;
 }
 
 static void tune_socket(int fd)
 {
 	int one = 1;
+#ifdef _WIN32
+	setsockopt((SOCKET)fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
+	setsockopt((SOCKET)fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&one, sizeof(one));
+#else
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+#endif
 }
 
 static sid_stream_t *wrap_tcp_fd(int fd)
 {
 	struct tcp_stream *tcp = (struct tcp_stream *)calloc(1, sizeof(struct tcp_stream));
 	if (!tcp) {
-		close(fd);
+		sid_close_socket(fd);
 		return NULL;
 	}
 	tcp->fd = fd;
@@ -193,7 +259,7 @@ static sid_stream_t *wrap_tcp_fd(int fd)
 
 sid_stream_t *sid_stream_from_tcp_fd(int fd)
 {
-	if (fd < 0) {
+	if (SID_SOCKET_INVALID(fd)) {
 		return NULL;
 	}
 	tune_socket(fd);
@@ -227,21 +293,32 @@ int sid_stream_tcp_open(const char *host,
 		return -1;
 	}
 	for (entry = results; entry; entry = entry->ai_next) {
-		fd = socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
-		if (fd < 0) {
+		fd = (int)socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
+		if (SID_SOCKET_INVALID(fd)) {
+#ifdef _WIN32
+			saved_errno = WSAGetLastError();
+#else
 			saved_errno = errno;
+#endif
 			continue;
 		}
-		if (connect_fd(fd, entry->ai_addr, (socklen_t)entry->ai_addrlen, timeout_ms) == 0) {
+		if (connect_fd(fd, entry->ai_addr, (sid_socklen_t)entry->ai_addrlen, timeout_ms) == 0) {
 			break;
 		}
+#ifdef _WIN32
+		saved_errno = WSAGetLastError();
+#else
 		saved_errno = errno;
-		close(fd);
+#endif
+		sid_close_socket(fd);
 		fd = -1;
 	}
 	freeaddrinfo(results);
-	if (fd < 0) {
+	if (SID_SOCKET_INVALID(fd)) {
+#ifndef _WIN32
 		errno = saved_errno ? saved_errno : ECONNREFUSED;
+#endif
+		(void)saved_errno;
 		return -1;
 	}
 	tune_socket(fd);
@@ -283,11 +360,11 @@ int sid_stream_tcp_connect_addr(const void *sockaddr_storage,
 	}
 	*out = NULL;
 	fd = socket(address->sa_family, SOCK_STREAM, 0);
-	if (fd < 0) {
+	if (SID_SOCKET_INVALID(fd)) {
 		return -1;
 	}
-	if (connect_fd(fd, address, (socklen_t)sockaddr_len, timeout_ms) != 0) {
-		close(fd);
+	if (connect_fd(fd, address, (sid_socklen_t)sockaddr_len, timeout_ms) != 0) {
+		sid_close_socket(fd);
 		return -1;
 	}
 	tune_socket(fd);
@@ -356,8 +433,12 @@ static int tls_write(sid_stream_t *stream, const void *buffer, size_t length)
 static void tls_shutdown(sid_stream_t *stream)
 {
 	struct tls_psk_stream *tls = (struct tls_psk_stream *)stream->context;
-	if (tls && tls->fd >= 0) {
+	if (tls && !SID_SOCKET_INVALID(tls->fd)) {
+#ifdef _WIN32
+		shutdown((SOCKET)tls->fd, SD_BOTH);
+#else
 		shutdown(tls->fd, SHUT_RDWR);
+#endif
 	}
 }
 
@@ -371,8 +452,8 @@ static void tls_destroy(sid_stream_t *stream)
 		if (tls->ctx) {
 			SSL_CTX_free(tls->ctx);
 		}
-		if (tls->fd >= 0) {
-			close(tls->fd);
+		if (!SID_SOCKET_INVALID(tls->fd)) {
+			sid_close_socket(tls->fd);
 		}
 	}
 	free(stream);
@@ -385,16 +466,16 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 	SSL *ssl = NULL;
 	uint8_t *key_copy = NULL;
 
-	if (fd < 0 || !psk || !out) {
-		if (fd >= 0) {
-			close(fd);
+	if (SID_SOCKET_INVALID(fd) || !psk || !out) {
+		if (!SID_SOCKET_INVALID(fd)) {
+			sid_close_socket(fd);
 		}
 		return -1;
 	}
 	*out = NULL;
 	tls = (struct tls_psk_stream *)calloc(1, sizeof(struct tls_psk_stream));
 	if (!tls) {
-		close(fd);
+		sid_close_socket(fd);
 		return -1;
 	}
 	tls->fd = fd;
@@ -449,7 +530,7 @@ fail:
 	if (ctx) {
 		SSL_CTX_free(ctx);
 	}
-	close(fd);
+	sid_close_socket(fd);
 	free(key_copy);
 	free(tls);
 	return -1;
@@ -459,8 +540,8 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 {
 	(void)psk;
 	(void)out;
-	if (fd >= 0) {
-		close(fd);
+	if (!SID_SOCKET_INVALID(fd)) {
+		sid_close_socket(fd);
 	}
 	return -1;
 }
