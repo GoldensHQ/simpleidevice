@@ -2162,7 +2162,11 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	if (listener < 0) {
 		return sid_fail(SID_E_IO, "could not create listener socket");
 	}
+#ifdef _WIN32
+	setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+#else
 	setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#endif
 	memset(&address, 0, sizeof(address));
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = htonl(INADDR_ANY);

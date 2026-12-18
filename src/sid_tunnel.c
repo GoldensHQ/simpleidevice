@@ -13,7 +13,12 @@
 #include "sid_stream.h"
 #include "sid_tcpstack.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
