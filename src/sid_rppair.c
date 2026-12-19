@@ -2125,15 +2125,60 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	return SID_E_SUCCESS;
 }
 
-sid_error_t sid_pairable_host_accept(const char *name,
-                                     const char *model,
-                                     uint16_t port,
-                                     sid_pairable_host_pin_cb_t pin_callback,
-                                     void *user,
-                                     uint16_t *actual_port,
-                                     uint8_t *out_host_alt_irk,
-                                     sid_rp_peer_device_t **out_peer,
-                                     sid_rp_pairing_t **out_pairing)
+/* ---- mDNS TXT records for the pairable-host service -------------------- */
+
+typedef struct pairable_host_txt {
+	const char *keys[7];
+	const char *values[7];
+	size_t count;
+	char ver[8];
+	char *auth_tag_b64;
+} pairable_host_txt_t;
+
+static sid_error_t pairable_host_build_txt(const char *name,
+                                           const char *model,
+                                           const char *identifier,
+                                           const uint8_t host_alt_irk[16],
+                                           pairable_host_txt_t *out)
+{
+	uint8_t auth_tag[6];
+	sid_error_t result;
+
+	memset(out, 0, sizeof(*out));
+	result = sid_rp_auth_tag(host_alt_irk, identifier, auth_tag);
+	if (result != SID_E_SUCCESS) {
+		return result;
+	}
+	out->auth_tag_b64 = sid_base64_encode(auth_tag, sizeof(auth_tag));
+	if (!out->auth_tag_b64) {
+		return sid_fail(SID_E_NO_MEMORY, "could not encode mDNS authTag");
+	}
+	snprintf(out->ver, sizeof(out->ver), "%u",
+	         (unsigned)PAIRABLE_HOST_WIRE_VERSION);
+	out->keys[0] = "name";
+	out->values[0] = name;
+	out->keys[1] = "identifier";
+	out->values[1] = identifier;
+	out->keys[2] = "authTag";
+	out->values[2] = out->auth_tag_b64;
+	out->keys[3] = "model";
+	out->values[3] = model;
+	out->keys[4] = "flags";
+	out->values[4] = "1";
+	out->keys[5] = "ver";
+	out->values[5] = out->ver;
+	out->keys[6] = "minVer";
+	out->values[6] = "17";
+	out->count = 7;
+	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_pairable_host_accept_with_options(
+    const sid_pairable_host_options_t *options,
+    uint16_t *actual_port,
+    uint8_t *out_host_alt_irk,
+    sid_rp_peer_device_t **out_peer,
+    sid_rp_pairing_t **out_pairing)
 {
 	int listener = -1;
 	int client_fd = -1;
@@ -2143,7 +2188,15 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	sid_stream_t *stream = NULL;
 	rp_channel_t channel;
 	sid_rp_pairing_t *pairing = NULL;
+	sid_rp_peer_device_t *peer = NULL;
 	uint8_t host_alt_irk[16];
+	pairable_host_txt_t txt;
+	const char *name;
+	const char *model;
+	const char *bind_address;
+	const char *identifier;
+	const char *pairing_path;
+	uint16_t port;
 	sid_error_t result;
 
 	if (out_peer) {
@@ -2152,12 +2205,18 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	if (out_pairing) {
 		*out_pairing = NULL;
 	}
-	if (!name || !out_pairing) {
-		return sid_fail(SID_E_INVALID_ARG, "sid_pairable_host_accept: invalid argument");
+	if (!options || !options->name || !options->name[0] || !out_pairing) {
+		return sid_fail(SID_E_INVALID_ARG,
+		                "sid_pairable_host_accept_with_options: invalid argument");
 	}
-	if (!model) {
-		model = "Mac17,7";
-	}
+	name = options->name;
+	model = (options->model && options->model[0]) ? options->model : "Mac17,7";
+	bind_address = (options->bind_address && options->bind_address[0])
+	               ? options->bind_address : "0.0.0.0";
+	port = options->port;
+	pairing_path = (options->pairing_path && options->pairing_path[0])
+	               ? options->pairing_path : NULL;
+
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	if (listener < 0) {
 		return sid_fail(SID_E_IO, "could not create listener socket");
@@ -2169,7 +2228,10 @@ sid_error_t sid_pairable_host_accept(const char *name,
 #endif
 	memset(&address, 0, sizeof(address));
 	address.sin_family = AF_INET;
-	address.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (inet_pton(AF_INET, bind_address, &address.sin_addr) != 1) {
+		sid_socket_close(listener);
+		return sid_fail(SID_E_INVALID_ARG, "invalid bind address %s", bind_address);
+	}
 	address.sin_port = htons(port);
 	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0
 	    || listen(listener, 1) != 0) {
@@ -2183,20 +2245,58 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	if (actual_port) {
 		*actual_port = ntohs(address.sin_port);
 	}
-	result = sid_rp_pairing_generate(name, &pairing);
-	if (result != SID_E_SUCCESS) {
-		sid_socket_close(listener);
-		return result;
+
+	/* Reuse an existing host key pair/identifier when the file is readable;
+	 * otherwise generate a fresh identity for this host name. */
+	if (pairing_path) {
+		result = sid_rp_pairing_read(pairing_path, &pairing);
+		if (result != SID_E_SUCCESS) {
+			pairing = NULL;
+			sid_clear_error();
+		} else {
+			/* A reused pairing must not keep the previous device's altIRK;
+			 * the new handshake stores the connecting device's altIRK. */
+			sid_rp_pairing_clear_alt_irk(pairing);
+		}
 	}
-	if (sid_crypto_random(host_alt_irk, sizeof(host_alt_irk)) != 0) {
+	if (!pairing) {
+		result = sid_rp_pairing_generate(name, &pairing);
+		if (result != SID_E_SUCCESS) {
+			sid_socket_close(listener);
+			return result;
+		}
+	}
+	if (options->host_alt_irk) {
+		memcpy(host_alt_irk, options->host_alt_irk, 16);
+	} else if (sid_crypto_random(host_alt_irk, sizeof(host_alt_irk)) != 0) {
 		sid_socket_close(listener);
 		sid_rp_pairing_free(pairing);
 		return sid_fail(SID_E_CRYPTO, "could not generate host altIRK");
 	}
+	identifier = sid_rp_pairing_identifier(pairing);
+	if (!identifier || !identifier[0]) {
+		sid_socket_close(listener);
+		sid_rp_pairing_free(pairing);
+		return sid_fail(SID_E_INVALID_CONF, "pairable host pairing has no identifier");
+	}
+	result = pairable_host_build_txt(name, model, identifier, host_alt_irk, &txt);
+	if (result != SID_E_SUCCESS) {
+		sid_socket_close(listener);
+		sid_rp_pairing_free(pairing);
+		return result;
+	}
+	if (options->ready_callback) {
+		options->ready_callback(identifier, ntohs(address.sin_port),
+		                        txt.keys, txt.values, txt.count, options->user);
+	}
+	free(txt.auth_tag_b64);
+	txt.auth_tag_b64 = NULL;
+
 	do {
 		client_fd = accept(listener, NULL, NULL);
 	} while (client_fd < 0 && errno == EINTR);
 	sid_socket_close(listener);
+	listener = -1;
 	if (client_fd < 0) {
 		sid_rp_pairing_free(pairing);
 		return sid_fail(SID_E_IO, "pairable host accept failed");
@@ -2212,19 +2312,52 @@ sid_error_t sid_pairable_host_accept(const char *name,
 	channel.origin = "device";
 
 	result = rp_responder_accept(&channel, name, model, pairing, host_alt_irk,
-	                             pin_callback, user, out_peer, NULL);
+	                             options->pin_callback, options->user, &peer, NULL);
 	sid_stream_close(stream);
 	if (result != SID_E_SUCCESS) {
 		sid_rp_pairing_free(pairing);
-		if (out_peer && *out_peer) {
-			sid_rp_peer_device_free(*out_peer);
-			*out_peer = NULL;
-		}
+		sid_rp_peer_device_free(peer);
 		return result;
+	}
+	if (pairing_path) {
+		result = sid_rp_pairing_write(pairing, pairing_path);
+		if (result != SID_E_SUCCESS) {
+			sid_rp_pairing_free(pairing);
+			sid_rp_peer_device_free(peer);
+			return result;
+		}
 	}
 	if (out_host_alt_irk) {
 		memcpy(out_host_alt_irk, host_alt_irk, 16);
 	}
+	if (out_peer) {
+		*out_peer = peer;
+	} else {
+		sid_rp_peer_device_free(peer);
+	}
 	*out_pairing = pairing;
 	return SID_E_SUCCESS;
+}
+
+sid_error_t sid_pairable_host_accept(const char *name,
+                                     const char *model,
+                                     uint16_t port,
+                                     sid_pairable_host_pin_cb_t pin_callback,
+                                     void *user,
+                                     uint16_t *actual_port,
+                                     uint8_t *out_host_alt_irk,
+                                     sid_rp_peer_device_t **out_peer,
+                                     sid_rp_pairing_t **out_pairing)
+{
+	sid_pairable_host_options_t options;
+
+	memset(&options, 0, sizeof(options));
+	options.name = name;
+	options.model = model;
+	options.port = port;
+	options.pin_callback = pin_callback;
+	options.user = user;
+	return sid_pairable_host_accept_with_options(&options, actual_port,
+	                                             out_host_alt_irk, out_peer,
+	                                             out_pairing);
 }

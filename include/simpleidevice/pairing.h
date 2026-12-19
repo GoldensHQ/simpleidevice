@@ -88,6 +88,9 @@ SIMPLEIDEVICE_API sid_error_t sid_rp_pairing_set_alt_irk(sid_rp_pairing_t *pairi
                                                          const void *alt_irk,
                                                          size_t size);
 
+/** Clears any stored alt_irk (for example before a fresh pairing exchange). */
+SIMPLEIDEVICE_API sid_error_t sid_rp_pairing_clear_alt_irk(sid_rp_pairing_t *pairing);
+
 /** Returns the pairing identifier (owned by the handle). */
 SIMPLEIDEVICE_API const char *sid_rp_pairing_identifier(const sid_rp_pairing_t *pairing);
 
@@ -121,10 +124,62 @@ SIMPLEIDEVICE_API sid_error_t sid_rp_pair_network(const char *host,
 typedef void (*sid_pairable_host_pin_cb_t)(const char *pin, void *user);
 
 /**
+ * Called after the listener is bound and before waiting for a device.
+ *
+ * The TXT records are the exact `_remotepairing-pairable-host._tcp` key/value
+ * pairs the device's RemotePairing daemon matches on (`name`, `identifier`,
+ * `authTag`, `model`, `flags`, `ver`, `minVer`).  The caller publishes
+ * @p service_identifier on @p port with these records; the pointers are only
+ * valid for the duration of the callback.
+ */
+typedef void (*sid_pairable_host_ready_cb_t)(const char *service_identifier,
+                                            uint16_t port,
+                                            const char *const *txt_keys,
+                                            const char *const *txt_values,
+                                            size_t txt_count,
+                                            void *user);
+
+/**
+ * Options for sid_pairable_host_accept_with_options().
+ *
+ * All string and byte pointers are owned by the caller and must stay valid for
+ * the duration of the call.  NULL or zero fields select defaults.
+ */
+typedef struct sid_pairable_host_options {
+	const char *name;             /**< host display name (required) */
+	const char *model;            /**< host model identifier (default "Mac17,7") */
+	const char *bind_address;     /**< IPv4 bind address (default "0.0.0.0") */
+	uint16_t port;                /**< listen port, 0 selects a free port */
+	const char *pairing_path;     /**< existing pairing file reused; new file written on success */
+	const uint8_t *host_alt_irk;  /**< previous 16-byte host altIRK, or NULL to generate one */
+	sid_pairable_host_ready_cb_t ready_callback; /**< receives Bonjour details before accept */
+	sid_pairable_host_pin_cb_t pin_callback;     /**< receives the 6-digit setup code */
+	void *user;                   /**< passed to both callbacks */
+} sid_pairable_host_options_t;
+
+/**
+ * Accepts one device-initiated pairing (iOS 27+ "pairable host") with options.
+ *
+ * Listens on the configured port, invokes @p ready_callback with the stable
+ * service identifier, bound port and full mDNS TXT records, then blocks until a
+ * device connects and completes pair-setup.  If @p pairing_path names an
+ * existing pairing file its host key pair and identifier are reused; on success
+ * the updated pairing file (including the device altIRK) is written back to
+ * that path.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_pairable_host_accept_with_options(
+    const sid_pairable_host_options_t *options,
+    uint16_t *actual_port,
+    uint8_t *out_host_alt_irk,
+    sid_rp_peer_device_t **out_peer,
+    sid_rp_pairing_t **out_pairing);
+
+/**
  * Accepts one device-initiated pairing (iOS 27+ "pairable host").
  *
- * Listens on @p port (0 selects a free port) and blocks until a device connects
- * and completes pair-setup. The caller advertises the `_remotepairing-pairable-host._tcp`
+ * Convenience wrapper around sid_pairable_host_accept_with_options() that
+ * generates a fresh pairing file and host altIRK, and exposes no ready
+ * callback. The caller advertises the `_remotepairing-pairable-host._tcp`
  * mDNS service and passes the port via @p actual_port (optional).
  *
  * @param out_host_alt_irk optional 16-byte buffer receiving the host altIRK

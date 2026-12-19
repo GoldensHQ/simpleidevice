@@ -427,6 +427,16 @@ sid_error_t sid_rp_pairing_set_alt_irk(sid_rp_pairing_t *pairing,
 	return SID_E_SUCCESS;
 }
 
+sid_error_t sid_rp_pairing_clear_alt_irk(sid_rp_pairing_t *pairing)
+{
+	if (!pairing) {
+		return sid_fail(SID_E_INVALID_ARG, "pairing is NULL");
+	}
+	pairing->has_alt_irk = 0;
+	memset(pairing->alt_irk, 0, sizeof(pairing->alt_irk));
+	return SID_E_SUCCESS;
+}
+
 const char *sid_rp_pairing_identifier(const sid_rp_pairing_t *pairing)
 {
 	return pairing ? pairing->identifier : NULL;

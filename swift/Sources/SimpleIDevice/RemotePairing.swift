@@ -165,6 +165,11 @@ public final class RemotePairingPairing {
             try sidCheck(sid_rp_pairing_set_alt_irk(try rawHandle, buffer.baseAddress, 16))
         }
     }
+
+    /// Clears any stored altIRK before a fresh pairing exchange.
+    public func clearAltIRK() throws {
+        try sidCheck(sid_rp_pairing_clear_alt_irk(try rawHandle))
+    }
 }
 
 // MARK: - Wireless pairing exchanges
@@ -243,10 +248,54 @@ public func pairNetwork(host: String,
     return takePeer(peerPointer)
 }
 
+/// Bonjour details reported once a pairable host is listening.
+public struct PairableHostReady: Sendable, Equatable {
+    /// Stable pairing identifier; also the mDNS service instance name.
+    public let serviceIdentifier: String
+    /// The TCP port the pairable host is listening on.
+    public let port: UInt16
+    /// Full `_remotepairing-pairable-host._tcp` TXT record key/value pairs,
+    /// including `authTag`, `flags`, `ver` and `minVer`.
+    public let txt: [String: String]
+
+    public init(serviceIdentifier: String, port: UInt16, txt: [String: String]) {
+        self.serviceIdentifier = serviceIdentifier
+        self.port = port
+        self.txt = txt
+    }
+}
+
+private final class PairableHostContext {
+    let onReady: ((PairableHostReady) -> Void)?
+    let onPin: (String) -> Void
+
+    init(onReady: ((PairableHostReady) -> Void)?, onPin: @escaping (String) -> Void) {
+        self.onReady = onReady
+        self.onPin = onPin
+    }
+}
+
+let pairableHostReadyTrampoline: sid_pairable_host_ready_cb_t = {
+    serviceIdentifier, port, keys, values, count, user in
+    guard let user else { return }
+    let context = Unmanaged<PairableHostContext>.fromOpaque(user).takeUnretainedValue()
+    guard let onReady = context.onReady else { return }
+    var txt: [String: String] = [:]
+    if let keys, let values {
+        for index in 0..<Int(count) {
+            guard let key = keys[index], let value = values[index] else { continue }
+            txt[String(cString: key)] = String(cString: value)
+        }
+    }
+    let identifier = serviceIdentifier.map { String(cString: $0) } ?? ""
+    onReady(PairableHostReady(serviceIdentifier: identifier, port: port, txt: txt))
+}
+
 let pairableHostPinTrampoline: sid_pairable_host_pin_cb_t = { pin, user in
-    guard let handler = callbackBox(user, as: TextHandler.self)?.handler else { return }
+    guard let user else { return }
+    let context = Unmanaged<PairableHostContext>.fromOpaque(user).takeUnretainedValue()
     let value = pin.map { String(cString: $0) } ?? ""
-    handler(value)
+    context.onPin(value)
 }
 
 /// Result of a device-initiated pairing on a pairable host.
@@ -255,43 +304,90 @@ public struct PairableHostResult {
     public let peer: RemotePairingPeerDevice?
     public let hostAltIRK: Data
     public let actualPort: UInt16
+    /// Stable pairing identifier / mDNS service name.
+    public let serviceIdentifier: String
 }
 
 /// Accepts one device-initiated pairing (iOS 27+ "pairable host").
 ///
 /// Listens on `port` (0 selects a free port) and blocks until a device connects
-/// and completes pair-setup. The caller advertises the
-/// `_remotepairing-pairable-host._tcp` mDNS service using `actualPort`.
+/// and completes pair-setup. When `onReady` is supplied it is called after the
+/// listener is bound, with the service identifier, the actual port and the full
+/// `_remotepairing-pairable-host._tcp` TXT records (including `authTag`). The
+/// caller advertises that service over Bonjour (`NetService` on iOS) so the
+/// device's RemotePairing daemon can discover it.
+///
+/// - Parameters:
+///   - pairingPath: if this names an existing pairing file, its host key pair
+///     and identifier are reused; on success the updated pairing file is
+///     written there. Omit to keep the pairing in memory only.
+///   - hostAltIRK: the 16-byte host altIRK returned by a previous run; reuse it
+///     so a device that already paired recognises this host. Omit to generate a
+///     fresh one.
+///   - bindAddress: IPv4 address to bind; defaults to `0.0.0.0`.
 public func acceptPairableHost(name: String,
                                model: String,
                                port: UInt16 = 0,
+                               pairingPath: String? = nil,
+                               hostAltIRK: Data? = nil,
+                               bindAddress: String? = nil,
+                               onReady: ((PairableHostReady) -> Void)? = nil,
                                onPin: @escaping (String) -> Void) throws -> PairableHostResult {
-    let box = CallbackBox<TextHandler>(onPin)
+    if let hostAltIRK, hostAltIRK.count != 16 {
+        throw SimpleIDeviceError(code: SID_E_INVALID_ARG, message: "alt_irk must be 16 bytes")
+    }
+
+    let context = PairableHostContext(onReady: onReady, onPin: onPin)
+    let user = Unmanaged.passUnretained(context).toOpaque()
+    let strings = CStringPool()
+
+    var options = sid_pairable_host_options_t()
+    options.name = strings.add(name)
+    options.model = strings.add(model)
+    options.bind_address = strings.add(bindAddress)
+    options.port = port
+    options.pairing_path = strings.add(pairingPath)
+    options.ready_callback = onReady == nil ? nil : pairableHostReadyTrampoline
+    options.pin_callback = pairableHostPinTrampoline
+    options.user = user
+
     var actualPort: UInt16 = 0
-    let altIRKPointer = UnsafeMutablePointer<UInt8>.allocate(capacity: 16)
-    defer { altIRKPointer.deallocate() }
-    altIRKPointer.initialize(repeating: 0, count: 16)
+    var hostAltIRKOut = [UInt8](repeating: 0, count: 16)
     var peerPointer: UnsafeMutablePointer<sid_rp_peer_device_t>? = nil
     var pairingHandle: OpaquePointer? = nil
-    try withExtendedLifetime(box) {
-        try sidCheck(sid_pairable_host_accept(name,
-                                              model,
-                                              port,
-                                              pairableHostPinTrampoline,
-                                              callbackUserPointer(box),
-                                              &actualPort,
-                                              altIRKPointer,
-                                              &peerPointer,
-                                              &pairingHandle))
+
+    func run(hostAltIRKPointer: UnsafePointer<UInt8>?) throws {
+        options.host_alt_irk = hostAltIRKPointer
+        try hostAltIRKOut.withUnsafeMutableBufferPointer { altIRKBuffer in
+            try sidCheck(sid_pairable_host_accept_with_options(&options,
+                                                               &actualPort,
+                                                               altIRKBuffer.baseAddress,
+                                                               &peerPointer,
+                                                               &pairingHandle))
+        }
     }
+
+    try withExtendedLifetime(context) {
+        try withExtendedLifetime(strings) {
+            if let hostAltIRK {
+                try hostAltIRK.withUnsafeBytes { raw in
+                    try run(hostAltIRKPointer: raw.bindMemory(to: UInt8.self).baseAddress)
+                }
+            } else {
+                try run(hostAltIRKPointer: nil)
+            }
+        }
+    }
+
     guard let pairingHandle else {
         throw SimpleIDeviceError(code: SID_E_PROTOCOL, message: "pairing was not returned")
     }
-    let hostAltIRK = Data(bytes: altIRKPointer, count: 16)
-    return PairableHostResult(pairing: RemotePairingPairing(handle: pairingHandle),
+    let pairing = RemotePairingPairing(handle: pairingHandle)
+    return PairableHostResult(pairing: pairing,
                               peer: takePeer(peerPointer),
-                              hostAltIRK: hostAltIRK,
-                              actualPort: actualPort)
+                              hostAltIRK: Data(hostAltIRKOut),
+                              actualPort: actualPort,
+                              serviceIdentifier: pairing.identifier)
 }
 
 /// Computes the 6-byte mDNS authTag for an altIRK and service identifier.

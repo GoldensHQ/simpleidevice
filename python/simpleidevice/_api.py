@@ -78,6 +78,32 @@ class RpPeerDevice(ctypes.Structure):
 RP_PIN_REQUEST_CB = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)
 #: (pin, user) -> None
 PAIRABLE_HOST_PIN_CB = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_void_p)
+#: (service_identifier, port, txt_keys, txt_values, txt_count, user) -> None
+PAIRABLE_HOST_READY_CB = ctypes.CFUNCTYPE(
+    None,
+    ctypes.c_char_p,
+    c_uint16,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.POINTER(ctypes.c_char_p),
+    c_size,
+    ctypes.c_void_p,
+)
+
+
+class PairableHostOptions(ctypes.Structure):
+    """Mirror of ``sid_pairable_host_options_t`` from pairing.h."""
+
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("model", ctypes.c_char_p),
+        ("bind_address", ctypes.c_char_p),
+        ("port", c_uint16),
+        ("pairing_path", ctypes.c_char_p),
+        ("host_alt_irk", ctypes.c_void_p),
+        ("ready_callback", PAIRABLE_HOST_READY_CB),
+        ("pin_callback", PAIRABLE_HOST_PIN_CB),
+        ("user", ctypes.c_void_p),
+    ]
 
 
 class AfcFileInfo(ctypes.Structure):
@@ -688,6 +714,8 @@ def bind() -> None:
     lib.sid_rp_pairing_set_alt_irk.argtypes = [
         c_handle, ctypes.c_void_p, c_size,
     ]
+    lib.sid_rp_pairing_clear_alt_irk.restype = c_error
+    lib.sid_rp_pairing_clear_alt_irk.argtypes = [c_handle]
     lib.sid_rp_pairing_identifier.restype = ctypes.c_char_p
     lib.sid_rp_pairing_identifier.argtypes = [c_handle]
     lib.sid_rp_pairing_free.restype = None
@@ -704,6 +732,11 @@ def bind() -> None:
         ctypes.c_char_p, ctypes.c_char_p, c_uint16, PAIRABLE_HOST_PIN_CB,
         ctypes.c_void_p, ctypes.POINTER(c_uint16), ctypes.c_void_p,
         ctypes.POINTER(c_handle), ctypes.POINTER(c_handle),
+    ]
+    lib.sid_pairable_host_accept_with_options.restype = c_error
+    lib.sid_pairable_host_accept_with_options.argtypes = [
+        ctypes.POINTER(PairableHostOptions), ctypes.POINTER(c_uint16),
+        ctypes.c_void_p, ctypes.POINTER(c_handle), ctypes.POINTER(c_handle),
     ]
     lib.sid_rp_auth_tag.restype = c_error
     lib.sid_rp_auth_tag.argtypes = [

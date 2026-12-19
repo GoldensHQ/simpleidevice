@@ -9,6 +9,8 @@ from typing import Any, Callable, Optional
 from . import errors
 from ._api import (
     PAIRABLE_HOST_PIN_CB,
+    PAIRABLE_HOST_READY_CB,
+    PairableHostOptions,
     RP_PIN_REQUEST_CB,
     RpPeerDevice,
     c_handle,
@@ -196,6 +198,9 @@ class RemotePairingPairing:
         buffer = (c_uint8 * 16).from_buffer_copy(data)
         errors.check(lib().sid_rp_pairing_set_alt_irk(self.handle, buffer, 16))
 
+    def clear_alt_irk(self) -> None:
+        errors.check(lib().sid_rp_pairing_clear_alt_irk(self.handle))
+
     def close(self) -> None:
         if self._handle and self._handle.value:
             lib().sid_rp_pairing_free(self._handle)
@@ -265,39 +270,102 @@ def pairable_host_accept(
     model: str,
     port: int,
     pin_callback: Callable[[str], None],
+    *,
+    pairing_path: Optional[str] = None,
+    host_alt_irk: Optional[bytes] = None,
+    bind_address: Optional[str] = None,
+    on_ready: Optional[Callable[[str, int, dict[str, str]], None]] = None,
 ) -> tuple[RemotePairingPairing, Optional[PeerDevice], bytes, int]:
-    """Accepts one device-initiated pairing (iOS 27+ pairable host)."""
+    """Accepts one device-initiated pairing (iOS 27+ pairable host).
+
+    ``pairing_path`` lets an existing pairing file be reused, and the updated
+    file is written back there on success. ``host_alt_irk`` reuses the 16-byte
+    host altIRK from a previous run. ``on_ready`` is called once the listener
+    is bound, with the service identifier, port and full mDNS TXT records
+    (including ``authTag``) to advertise over Bonjour.
+    """
 
     def _bridge(pin: Optional[bytes], _user: Any) -> None:
         if pin is not None:
             pin_callback(pin.decode("utf-8", "replace"))
 
     callback = PAIRABLE_HOST_PIN_CB(_bridge)
+
+    ready_callback = PAIRABLE_HOST_READY_CB()
+    if on_ready is not None:
+        def _ready_bridge(
+            identifier: Optional[bytes],
+            ready_port: int,
+            keys: Any,
+            values: Any,
+            count: int,
+            _user: Any,
+        ) -> None:
+            txt: dict[str, str] = {}
+            if keys and values:
+                for index in range(int(count)):
+                    key = keys[index]
+                    value = values[index]
+                    if key is None or value is None:
+                        continue
+                    txt[key.decode("utf-8", "replace")] = value.decode(
+                        "utf-8", "replace"
+                    )
+            on_ready(
+                identifier.decode("utf-8", "replace") if identifier else "",
+                int(ready_port),
+                txt,
+            )
+
+        ready_callback = PAIRABLE_HOST_READY_CB(_ready_bridge)
+
+    name_raw = name.encode("utf-8")
+    model_raw = model.encode("utf-8")
+    bind_raw = bind_address.encode("utf-8") if bind_address else None
+    pairing_path_raw = pairing_path.encode("utf-8") if pairing_path else None
+
+    alt_irk_buffer = None
+    if host_alt_irk is not None:
+        alt_irk_data = bytes(host_alt_irk)
+        if len(alt_irk_data) != 16:
+            raise ValueError("host_alt_irk must be 16 bytes")
+        alt_irk_buffer = (c_uint8 * 16).from_buffer_copy(alt_irk_data)
+
+    options = PairableHostOptions()
+    options.name = name_raw
+    options.model = model_raw
+    options.bind_address = bind_raw
+    options.port = port
+    options.pairing_path = pairing_path_raw
+    options.host_alt_irk = (
+        ctypes.cast(alt_irk_buffer, ctypes.c_void_p)
+        if alt_irk_buffer is not None else None
+    )
+    options.ready_callback = ready_callback
+    options.pin_callback = callback
+    options.user = None
+
     actual_port = c_uint16()
-    host_alt_irk = (c_uint8 * 16)()
+    host_alt_irk_out = (c_uint8 * 16)()
     peer = c_handle()
     pairing_handle = c_handle()
     try:
         errors.check(
-            lib().sid_pairable_host_accept(
-                name.encode("utf-8"),
-                model.encode("utf-8"),
-                port,
-                callback,
-                None,
+            lib().sid_pairable_host_accept_with_options(
+                ctypes.byref(options),
                 ctypes.byref(actual_port),
-                ctypes.cast(host_alt_irk, ctypes.POINTER(c_uint8)),
+                ctypes.cast(host_alt_irk_out, ctypes.c_void_p),
                 ctypes.byref(peer),
                 ctypes.byref(pairing_handle),
             )
         )
     finally:
-        del callback
+        del callback, ready_callback, options
     pairing = RemotePairingPairing(pairing_handle)
     return (
         pairing,
         _take_peer(peer),
-        bytes(host_alt_irk),
+        bytes(host_alt_irk_out),
         int(actual_port.value),
     )
 
