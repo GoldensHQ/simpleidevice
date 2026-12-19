@@ -363,6 +363,35 @@ sid_error_t sid_rp_pairing_generate(const char *hostname, sid_rp_pairing_t **pai
 	return SID_E_SUCCESS;
 }
 
+sid_error_t sid_rp_pairing_randomize_identifier(sid_rp_pairing_t *pairing)
+{
+	uint8_t bytes[16];
+	char uuid[37];
+	char *copy;
+
+	if (!pairing) {
+		return sid_fail(SID_E_INVALID_ARG, "pairing is NULL");
+	}
+	if (sid_crypto_random(bytes, sizeof(bytes)) != 0) {
+		return sid_fail(SID_E_CRYPTO, "could not generate pairing identifier");
+	}
+	bytes[6] = (uint8_t)((bytes[6] & 0x0f) | 0x40);
+	bytes[8] = (uint8_t)((bytes[8] & 0x3f) | 0x80);
+	snprintf(uuid, sizeof(uuid),
+	         "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+	         bytes[0], bytes[1], bytes[2], bytes[3],
+	         bytes[4], bytes[5], bytes[6], bytes[7],
+	         bytes[8], bytes[9], bytes[10], bytes[11],
+	         bytes[12], bytes[13], bytes[14], bytes[15]);
+	copy = strdup(uuid);
+	if (!copy) {
+		return sid_fail(SID_E_NO_MEMORY, "identifier allocation failed");
+	}
+	free(pairing->identifier);
+	pairing->identifier = copy;
+	return SID_E_SUCCESS;
+}
+
 sid_error_t sid_rp_pairing_to_bytes(const sid_rp_pairing_t *pairing,
                                     void **data,
                                     size_t *size)

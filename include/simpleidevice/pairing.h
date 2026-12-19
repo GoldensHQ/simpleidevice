@@ -150,8 +150,8 @@ typedef struct sid_pairable_host_options {
 	const char *model;            /**< host model identifier (default "Mac17,7") */
 	const char *bind_address;     /**< IPv4 bind address (default "0.0.0.0") */
 	uint16_t port;                /**< listen port, 0 selects a free port */
-	const char *pairing_path;     /**< existing pairing file reused; new file written on success */
-	const uint8_t *host_alt_irk;  /**< previous 16-byte host altIRK, or NULL to generate one */
+	const char *pairing_path;     /**< path the fresh pairing file is written to on success */
+	const uint8_t *host_alt_irk;  /**< optional fixed 16-byte host altIRK, or NULL for a fresh one */
 	sid_pairable_host_ready_cb_t ready_callback; /**< receives Bonjour details before accept */
 	sid_pairable_host_pin_cb_t pin_callback;     /**< receives the 6-digit setup code */
 	void *user;                   /**< passed to both callbacks */
@@ -162,10 +162,12 @@ typedef struct sid_pairable_host_options {
  *
  * Listens on the configured port, invokes @p ready_callback with the stable
  * service identifier, bound port and full mDNS TXT records, then blocks until a
- * device connects and completes pair-setup.  If @p pairing_path names an
- * existing pairing file its host key pair and identifier are reused; on success
- * the updated pairing file (including the device altIRK) is written back to
- * that path.
+ * device connects and completes pair-setup.  Every run generates a fresh host
+ * identity (random identifier and key pair): a device that already paired with
+ * an earlier run would otherwise answer with pair-verify, which a pairable host
+ * cannot do.  Failed or stray connections do not stop the listener; it keeps
+ * accepting until one pairing succeeds.  On success the new pairing file
+ * (including the device altIRK) is written to @p pairing_path when set.
  */
 SIMPLEIDEVICE_API sid_error_t sid_pairable_host_accept_with_options(
     const sid_pairable_host_options_t *options,

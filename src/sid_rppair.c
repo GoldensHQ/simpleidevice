@@ -24,6 +24,8 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <pthread.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #define sid_socket_close close
@@ -2173,6 +2175,158 @@ static sid_error_t pairable_host_build_txt(const char *name,
 	return SID_E_SUCCESS;
 }
 
+#ifdef _WIN32
+#define PAIRABLE_HOST_BACKLOG 1
+#endif
+#ifndef _WIN32
+#define PAIRABLE_HOST_MAX_CONNECTIONS 8
+#define PAIRABLE_HOST_BACKLOG PAIRABLE_HOST_MAX_CONNECTIONS
+
+typedef struct pairable_host_state {
+	pthread_mutex_t lock;
+	pthread_cond_t finished;
+	int done;
+	int failed;
+	sid_error_t error;
+	sid_rp_pairing_t *template_pairing;
+	sid_rp_pairing_t *result_pairing;
+	sid_rp_peer_device_t *result_peer;
+	uint8_t host_alt_irk[16];
+	const char *name;
+	const char *model;
+	const char *pairing_path;
+	sid_pairable_host_pin_cb_t pin_callback;
+	void *user;
+	int active;
+	int client_fds[PAIRABLE_HOST_MAX_CONNECTIONS];
+	size_t client_count;
+} pairable_host_state_t;
+
+typedef struct pairable_worker_args {
+	pairable_host_state_t *state;
+	int fd;
+} pairable_worker_args_t;
+
+static sid_rp_pairing_t *pairable_clone_pairing(sid_rp_pairing_t *pairing)
+{
+	void *data = NULL;
+	size_t size = 0;
+	sid_rp_pairing_t *copy = NULL;
+
+	if (sid_rp_pairing_to_bytes(pairing, &data, &size) != SID_E_SUCCESS) {
+		return NULL;
+	}
+	if (sid_rp_pairing_from_bytes(data, size, &copy) != SID_E_SUCCESS) {
+		copy = NULL;
+	}
+	free(data);
+	return copy;
+}
+
+static void pairable_drop_pending_fd(pairable_host_state_t *state, int fd)
+{
+	size_t i;
+
+	pthread_mutex_lock(&state->lock);
+	for (i = 0; i < state->client_count; i++) {
+		if (state->client_fds[i] == fd) {
+			state->client_fds[i] = state->client_fds[state->client_count - 1];
+			state->client_count--;
+			break;
+		}
+	}
+	state->active--;
+	if (state->active == 0) {
+		pthread_cond_broadcast(&state->finished);
+	}
+	pthread_mutex_unlock(&state->lock);
+	sid_socket_close(fd);
+}
+
+static void *pairable_worker(void *argument)
+{
+	pairable_worker_args_t *args = (pairable_worker_args_t *)argument;
+	pairable_host_state_t *state = args->state;
+	int fd = args->fd;
+	sid_stream_t *stream = NULL;
+	sid_rp_pairing_t *pairing = NULL;
+	sid_rp_peer_device_t *peer = NULL;
+	sid_error_t result;
+	rp_channel_t channel;
+	int cancel[PAIRABLE_HOST_MAX_CONNECTIONS];
+	size_t cancel_count = 0;
+	size_t i;
+
+	free(args);
+
+	pairing = pairable_clone_pairing(state->template_pairing);
+	if (!pairing) {
+		result = sid_fail(SID_E_NO_MEMORY, "could not copy pairable host pairing");
+	} else {
+		stream = sid_stream_from_tcp_fd(fd);
+		if (!stream) {
+			result = sid_fail(SID_E_NO_MEMORY, "stream allocation failed");
+		} else {
+			memset(&channel, 0, sizeof(channel));
+			channel.stream = stream;
+			channel.origin = "device";
+			result = rp_responder_accept(&channel, state->name, state->model,
+			                             pairing, state->host_alt_irk,
+			                             state->pin_callback, state->user,
+			                             &peer, NULL);
+		}
+	}
+
+	pthread_mutex_lock(&state->lock);
+	for (i = 0; i < state->client_count; i++) {
+		if (state->client_fds[i] == fd) {
+			state->client_fds[i] = state->client_fds[state->client_count - 1];
+			state->client_count--;
+			break;
+		}
+	}
+	if (result == SID_E_SUCCESS && !state->done && !state->failed) {
+		if (state->pairing_path) {
+			result = sid_rp_pairing_write(pairing, state->pairing_path);
+		}
+		if (result == SID_E_SUCCESS) {
+			state->result_pairing = pairing;
+			pairing = NULL;
+			state->result_peer = peer;
+			peer = NULL;
+			state->done = 1;
+			for (i = 0; i < state->client_count; i++) {
+				cancel[cancel_count++] = state->client_fds[i];
+			}
+		} else {
+			state->failed = 1;
+			state->error = result;
+		}
+	}
+	state->active--;
+	if (state->active == 0) {
+		pthread_cond_broadcast(&state->finished);
+	}
+	pthread_mutex_unlock(&state->lock);
+
+	for (i = 0; i < cancel_count; i++) {
+		shutdown(cancel[i], SHUT_RDWR);
+	}
+	if (stream) {
+		sid_stream_close(stream);
+	} else {
+		sid_socket_close(fd);
+	}
+	if (pairing) {
+		sid_rp_pairing_free(pairing);
+	}
+	if (peer) {
+		sid_rp_peer_device_free(peer);
+	}
+	return NULL;
+}
+#endif
+
 sid_error_t sid_pairable_host_accept_with_options(
     const sid_pairable_host_options_t *options,
     uint16_t *actual_port,
@@ -2185,10 +2339,6 @@ sid_error_t sid_pairable_host_accept_with_options(
 	struct sockaddr_in address;
 	socklen_t address_len = sizeof(address);
 	int one = 1;
-	sid_stream_t *stream = NULL;
-	rp_channel_t channel;
-	sid_rp_pairing_t *pairing = NULL;
-	sid_rp_peer_device_t *peer = NULL;
 	uint8_t host_alt_irk[16];
 	pairable_host_txt_t txt;
 	const char *name;
@@ -2197,6 +2347,8 @@ sid_error_t sid_pairable_host_accept_with_options(
 	const char *identifier;
 	const char *pairing_path;
 	uint16_t port;
+	sid_rp_pairing_t *pairing = NULL;
+	sid_rp_peer_device_t *peer = NULL;
 	sid_error_t result;
 
 	if (out_peer) {
@@ -2234,7 +2386,7 @@ sid_error_t sid_pairable_host_accept_with_options(
 	}
 	address.sin_port = htons(port);
 	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0
-	    || listen(listener, 1) != 0) {
+	    || listen(listener, PAIRABLE_HOST_BACKLOG) != 0) {
 		sid_socket_close(listener);
 		return sid_fail(SID_E_IO, "could not listen for pairable host connection");
 	}
@@ -2246,25 +2398,18 @@ sid_error_t sid_pairable_host_accept_with_options(
 		*actual_port = ntohs(address.sin_port);
 	}
 
-	/* Reuse an existing host key pair/identifier when the file is readable;
-	 * otherwise generate a fresh identity for this host name. */
-	if (pairing_path) {
-		result = sid_rp_pairing_read(pairing_path, &pairing);
-		if (result != SID_E_SUCCESS) {
-			pairing = NULL;
-			sid_clear_error();
-		} else {
-			/* A reused pairing must not keep the previous device's altIRK;
-			 * the new handshake stores the connecting device's altIRK. */
-			sid_rp_pairing_clear_alt_irk(pairing);
-		}
+	/* Always generate a fresh host identity (a random identifier and a new
+	 * key pair). If the file at pairing_path held an earlier identity the
+	 * device would ask for pair-verify, which a pairable host cannot answer,
+	 * and close the connection. */
+	result = sid_rp_pairing_generate(name, &pairing);
+	if (result == SID_E_SUCCESS) {
+		result = sid_rp_pairing_randomize_identifier(pairing);
 	}
-	if (!pairing) {
-		result = sid_rp_pairing_generate(name, &pairing);
-		if (result != SID_E_SUCCESS) {
-			sid_socket_close(listener);
-			return result;
-		}
+	if (result != SID_E_SUCCESS) {
+		sid_socket_close(listener);
+		sid_rp_pairing_free(pairing);
+		return result;
 	}
 	if (options->host_alt_irk) {
 		memcpy(host_alt_irk, options->host_alt_irk, 16);
@@ -2292,41 +2437,169 @@ sid_error_t sid_pairable_host_accept_with_options(
 	free(txt.auth_tag_b64);
 	txt.auth_tag_b64 = NULL;
 
-	do {
-		client_fd = accept(listener, NULL, NULL);
-	} while (client_fd < 0 && errno == EINTR);
-	sid_socket_close(listener);
-	listener = -1;
-	if (client_fd < 0) {
-		sid_rp_pairing_free(pairing);
-		return sid_fail(SID_E_IO, "pairable host accept failed");
-	}
-	stream = sid_stream_from_tcp_fd(client_fd);
-	if (!stream) {
-		sid_socket_close(client_fd);
-		sid_rp_pairing_free(pairing);
-		return sid_fail(SID_E_NO_MEMORY, "stream allocation failed");
-	}
-	memset(&channel, 0, sizeof(channel));
-	channel.stream = stream;
-	channel.origin = "device";
+#ifndef _WIN32
+	{
+		pairable_host_state_t state;
+		sid_error_t failure = SID_E_IO;
 
-	result = rp_responder_accept(&channel, name, model, pairing, host_alt_irk,
-	                             options->pin_callback, options->user, &peer, NULL);
-	sid_stream_close(stream);
-	if (result != SID_E_SUCCESS) {
-		sid_rp_pairing_free(pairing);
-		sid_rp_peer_device_free(peer);
-		return result;
-	}
-	if (pairing_path) {
-		result = sid_rp_pairing_write(pairing, pairing_path);
-		if (result != SID_E_SUCCESS) {
-			sid_rp_pairing_free(pairing);
-			sid_rp_peer_device_free(peer);
-			return result;
+		memset(&state, 0, sizeof(state));
+		pthread_mutex_init(&state.lock, NULL);
+		pthread_cond_init(&state.finished, NULL);
+		state.template_pairing = pairing;
+		memcpy(state.host_alt_irk, host_alt_irk, 16);
+		state.name = name;
+		state.model = model;
+		state.pairing_path = pairing_path;
+		state.pin_callback = options->pin_callback;
+		state.user = options->user;
+
+		for (;;) {
+			fd_set read_set;
+			struct timeval timeout;
+			int ready;
+			int stop;
+			size_t i;
+
+			pthread_mutex_lock(&state.lock);
+			stop = state.done || state.failed;
+			pthread_mutex_unlock(&state.lock);
+			if (stop) {
+				break;
+			}
+			FD_ZERO(&read_set);
+			FD_SET(listener, &read_set);
+			timeout.tv_sec = 0;
+			timeout.tv_usec = 200000;
+			ready = select(listener + 1, &read_set, NULL, NULL, &timeout);
+			if (ready < 0) {
+				if (errno == EINTR) {
+					continue;
+				}
+				pthread_mutex_lock(&state.lock);
+				state.failed = 1;
+				state.error = SID_E_IO;
+				pthread_mutex_unlock(&state.lock);
+				break;
+			}
+			if (ready == 0) {
+				continue;
+			}
+			client_fd = accept(listener, NULL, NULL);
+			if (client_fd < 0) {
+				if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+					continue;
+				}
+				pthread_mutex_lock(&state.lock);
+				state.failed = 1;
+				state.error = SID_E_IO;
+				pthread_mutex_unlock(&state.lock);
+				break;
+			}
+			pthread_mutex_lock(&state.lock);
+			if (state.done || state.failed
+			    || state.active >= PAIRABLE_HOST_MAX_CONNECTIONS) {
+				pthread_mutex_unlock(&state.lock);
+				sid_socket_close(client_fd);
+				continue;
+			}
+			state.client_fds[state.client_count++] = client_fd;
+			state.active++;
+			pthread_mutex_unlock(&state.lock);
+
+			{
+				pairable_worker_args_t *args = (pairable_worker_args_t *)malloc(sizeof(*args));
+				pthread_t thread;
+				if (args) {
+					args->state = &state;
+					args->fd = client_fd;
+					if (pthread_create(&thread, NULL, pairable_worker, args) == 0) {
+						pthread_detach(thread);
+						continue;
+					}
+					free(args);
+				}
+				pairable_drop_pending_fd(&state, client_fd);
+			}
+		}
+		sid_socket_close(listener);
+		listener = -1;
+
+		pthread_mutex_lock(&state.lock);
+		if (!state.done) {
+			size_t i;
+			for (i = 0; i < state.client_count; i++) {
+				shutdown(state.client_fds[i], SHUT_RDWR);
+			}
+		}
+		while (state.active > 0) {
+			pthread_cond_wait(&state.finished, &state.lock);
+		}
+		if (state.done && !state.failed) {
+			pairing = state.result_pairing;
+			peer = state.result_peer;
+		} else {
+			failure = state.error ? state.error : SID_E_IO;
+		}
+		pthread_mutex_unlock(&state.lock);
+		pthread_mutex_destroy(&state.lock);
+		pthread_cond_destroy(&state.finished);
+		if (!state.done || state.failed) {
+			pairing = NULL;
+			peer = NULL;
+		}
+		sid_rp_pairing_free(state.template_pairing);
+		if (!state.done || state.failed) {
+			return sid_fail(failure, "pairable host did not complete");
 		}
 	}
+#else
+	{
+		for (;;) {
+			sid_stream_t *win_stream;
+			sid_rp_peer_device_t *win_peer = NULL;
+			sid_error_t win_result;
+			rp_channel_t win_channel;
+
+			do {
+				client_fd = accept(listener, NULL, NULL);
+			} while (client_fd < 0 && errno == EINTR);
+			if (client_fd < 0) {
+				sid_socket_close(listener);
+				sid_rp_pairing_free(pairing);
+				return sid_fail(SID_E_IO, "pairable host accept failed");
+			}
+			win_stream = sid_stream_from_tcp_fd(client_fd);
+			if (!win_stream) {
+				sid_socket_close(client_fd);
+				continue;
+			}
+			memset(&win_channel, 0, sizeof(win_channel));
+			win_channel.stream = win_stream;
+			win_channel.origin = "device";
+			win_result = rp_responder_accept(&win_channel, name, model, pairing,
+			                                 host_alt_irk, options->pin_callback,
+			                                 options->user, &win_peer, NULL);
+			sid_stream_close(win_stream);
+			if (win_result != SID_E_SUCCESS) {
+				sid_rp_peer_device_free(win_peer);
+				sid_rp_pairing_clear_alt_irk(pairing);
+				continue;
+			}
+			peer = win_peer;
+			break;
+		}
+		sid_socket_close(listener);
+		listener = -1;
+		if (pairing_path) {
+			result = sid_rp_pairing_write(pairing, pairing_path);
+			if (result != SID_E_SUCCESS) {
+				sid_rp_pairing_free(pairing);
+				sid_rp_peer_device_free(peer);
+				return result;
+			}
+		}
+	}
+#endif
 	if (out_host_alt_irk) {
 		memcpy(out_host_alt_irk, host_alt_irk, 16);
 	}

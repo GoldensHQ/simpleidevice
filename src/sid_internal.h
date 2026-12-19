@@ -97,6 +97,9 @@ afc_client_t sid_afc_native(sid_afc_t *afc);
 
 /* Pairing-file internals used by the RPPairing transport. */
 sid_error_t sid_rp_pairing_recreate_keys(sid_rp_pairing_t *pairing);
+/* Replaces the identifier with a fresh random UUID so a new pairing run
+ * cannot collide with an identity the device already paired with. */
+sid_error_t sid_rp_pairing_randomize_identifier(sid_rp_pairing_t *pairing);
 void sid_rp_pairing_set_keys(sid_rp_pairing_t *pairing,
                              const uint8_t private_key[32],
                              const uint8_t public_key[32]);
