@@ -673,6 +673,12 @@ static int plist_scalar_equal(plist_t a, plist_t b)
 		free(db);
 		return equal;
 	}
+	case PLIST_REAL: {
+		double va = 0, vb = 0;
+		plist_get_real_val(a, &va);
+		plist_get_real_val(b, &vb);
+		return memcmp(&va, &vb, sizeof(va)) == 0;
+	}
 	default:
 		return 0;
 	}
@@ -768,16 +774,38 @@ static plist_t opack_decode_value(const uint8_t *bytes, size_t end, size_t *offs
 		return NULL;
 	}
 	tag = bytes[(*offset)++];
+	/* Booleans are never added to the back-reference table (matches the
+	 * device's OPACK encoder, BariStore and idevice). */
 	if (tag == 0x01) {
-		plist_t node = plist_new_bool(1);
+		return plist_new_bool(1);
+	}
+	if (tag == 0x02) {
+		return plist_new_bool(0);
+	}
+	if (tag == 0x35) {
+		uint32_t bits = 0;
+		float real_value;
+		plist_t node;
+		if (opack_read_le(bytes, end, offset, 4, &value) != 0) {
+			return NULL;
+		}
+		bits = (uint32_t)value;
+		memcpy(&real_value, &bits, sizeof(real_value));
+		node = plist_new_real((double)real_value);
 		if (node && opack_remember(objects, node) != 0) {
 			plist_free(node);
 			return NULL;
 		}
 		return node;
 	}
-	if (tag == 0x02) {
-		plist_t node = plist_new_bool(0);
+	if (tag == 0x36) {
+		double real_value;
+		plist_t node;
+		if (opack_read_le(bytes, end, offset, 8, &value) != 0) {
+			return NULL;
+		}
+		memcpy(&real_value, &value, sizeof(real_value));
+		node = plist_new_real(real_value);
 		if (node && opack_remember(objects, node) != 0) {
 			plist_free(node);
 			return NULL;
@@ -993,7 +1021,7 @@ static char *plist_dup_string(plist_t dict, const char *key)
 static sid_rp_peer_device_t *peer_from_tlv(tlv_list_t *tlv)
 {
 	tlv_field_t *info_field;
-	plist_t info;
+	plist_t info = NULL;
 	sid_rp_peer_device_t *peer;
 	plist_t alt_node;
 	char *alt = NULL;
@@ -1003,16 +1031,19 @@ static sid_rp_peer_device_t *peer_from_tlv(tlv_list_t *tlv)
 		sid_fail(SID_E_PROTOCOL, "pairing TLV contained an error response");
 		return NULL;
 	}
+	/* The device's info is optional and its OPACK decoding is best effort: a
+	 * device that sends an unknown tag or malformed blob must still pair, as
+	 * BariStore and idevice do. */
 	info_field = tlv_list_find(tlv, TLV_INFO);
-	if (!info_field || info_field->value.length == 0) {
-		sid_fail(SID_E_PROTOCOL, "pairing TLV lacks device info");
-		return NULL;
-	}
-	info = opack_decode(info_field->value.data, info_field->value.length);
-	if (!info || plist_get_node_type(info) != PLIST_DICT) {
-		plist_free(info);
-		sid_fail(SID_E_PROTOCOL, "could not decode peer device OPACK info");
-		return NULL;
+	if (info_field && info_field->value.length > 0) {
+		info = opack_decode(info_field->value.data, info_field->value.length);
+		if (info && plist_get_node_type(info) != PLIST_DICT) {
+			plist_free(info);
+			info = NULL;
+		}
+		if (!info) {
+			sid_log_write(2, "RPPairing: peer device info is not OPACK; continuing without it");
+		}
 	}
 	peer = (sid_rp_peer_device_t *)calloc(1, sizeof(*peer));
 	if (!peer) {
@@ -1020,33 +1051,26 @@ static sid_rp_peer_device_t *peer_from_tlv(tlv_list_t *tlv)
 		sid_fail(SID_E_NO_MEMORY, "peer device allocation failed");
 		return NULL;
 	}
-	peer->name = plist_dup_string(info, "name");
-	peer->model = plist_dup_string(info, "model");
-	peer->udid = plist_dup_string(info, "remotepairing_udid");
-	peer->account_id = plist_dup_string(info, "accountID");
-	alt_node = plist_dict_get_item(info, "altIRK");
-	if (alt_node && plist_get_node_type(alt_node) == PLIST_DATA) {
-		plist_get_data_val(alt_node, &alt, &alt_len);
-	}
-	if (alt && alt_len == 16) {
-		memcpy(peer->alt_irk, alt, 16);
-	} else {
+	if (info) {
+		peer->name = plist_dup_string(info, "name");
+		peer->model = plist_dup_string(info, "model");
+		peer->udid = plist_dup_string(info, "remotepairing_udid");
+		peer->account_id = plist_dup_string(info, "accountID");
+		alt_node = plist_dict_get_item(info, "altIRK");
+		if (alt_node && plist_get_node_type(alt_node) == PLIST_DATA) {
+			plist_get_data_val(alt_node, &alt, &alt_len);
+		}
+		if (alt && alt_len == 16) {
+			memcpy(peer->alt_irk, alt, 16);
+		}
 		free(alt);
-		free(peer->name);
-		free(peer->model);
-		free(peer->udid);
-		free(peer->account_id);
-		free(peer);
 		plist_free(info);
-		sid_fail(SID_E_PROTOCOL, "peer device info has no valid altIRK");
-		return NULL;
 	}
-	free(alt);
 	if (!peer->name) peer->name = strdup("");
 	if (!peer->model) peer->model = strdup("");
 	if (!peer->udid) peer->udid = strdup("");
 	if (!peer->account_id) peer->account_id = strdup("");
-	plist_free(info);
+
 	if (!peer->name || !peer->model || !peer->udid || !peer->account_id) {
 		sid_rp_peer_device_free(peer);
 		sid_fail(SID_E_NO_MEMORY, "peer device allocation failed");
@@ -1834,7 +1858,9 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	sid_json_object_set(peer_info, "udid", sid_json_new_string(""));
 	sid_json_object_set(peer_info, "deviceKVSIncludesSensitiveInfo",
 	                    sid_json_new_bool(0));
-	sid_json_object_set(peer_info, "identifier", sid_json_new_string(""));
+	sid_json_object_set(peer_info, "identifier",
+	                    sid_json_new_string(sid_rp_pairing_identifier(pairing)
+	                                       ? sid_rp_pairing_identifier(pairing) : ""));
 	sid_json_object_set(peer_info, "name", sid_json_new_string(name));
 	sid_json_object_set(peer_info, "model", sid_json_new_string(model));
 	sid_json_object_set(handshake_zero, "peerDeviceInfo", peer_info);
@@ -2177,10 +2203,116 @@ static sid_error_t pairable_host_build_txt(const char *name,
 
 #ifdef _WIN32
 #define PAIRABLE_HOST_BACKLOG 1
-#endif
-#ifndef _WIN32
+#else
 #define PAIRABLE_HOST_MAX_CONNECTIONS 8
 #define PAIRABLE_HOST_BACKLOG PAIRABLE_HOST_MAX_CONNECTIONS
+
+static int pairable_host_listen_ipv6(uint16_t port, int *out_fd, uint16_t *out_port)
+{
+	int fd;
+	int one = 1;
+	int zero = 0;
+	struct sockaddr_in6 address;
+	socklen_t address_len = sizeof(address);
+
+	fd = socket(AF_INET6, SOCK_STREAM, 0);
+	if (fd < 0) {
+		return -1;
+	}
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+	memset(&address, 0, sizeof(address));
+	address.sin6_family = AF_INET6;
+	address.sin6_addr = in6addr_any;
+	address.sin6_port = htons(port);
+	if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0
+	    || listen(fd, PAIRABLE_HOST_BACKLOG) != 0
+	    || getsockname(fd, (struct sockaddr *)&address, &address_len) != 0) {
+		sid_socket_close(fd);
+		return -1;
+	}
+	*out_fd = fd;
+	*out_port = ntohs(address.sin6_port);
+	return 0;
+}
+
+static int pairable_host_listen_ipv4(const char *bind_address, uint16_t port,
+                                     int *out_fd, uint16_t *out_port)
+{
+	int fd;
+	int one = 1;
+	struct sockaddr_in address;
+	socklen_t address_len = sizeof(address);
+
+	fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0) {
+		return -1;
+	}
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	memset(&address, 0, sizeof(address));
+	address.sin_family = AF_INET;
+	if (inet_pton(AF_INET, bind_address, &address.sin_addr) != 1) {
+		sid_socket_close(fd);
+		return -2;
+	}
+	address.sin_port = htons(port);
+	if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0
+	    || listen(fd, PAIRABLE_HOST_BACKLOG) != 0
+	    || getsockname(fd, (struct sockaddr *)&address, &address_len) != 0) {
+		sid_socket_close(fd);
+		return -1;
+	}
+	*out_fd = fd;
+	*out_port = ntohs(address.sin_port);
+	return 0;
+}
+
+/* Opens the listener.  With no explicit address it binds IPv6 dual-stack
+ * (::, IPV6_V6ONLY=0) so the device can connect over IPv4 or IPv6, like
+ * BariStore, and falls back to IPv4.  A zero port picks a random port in
+ * 49200..61199. */
+static int pairable_host_open_listener(const char *bind_address, int custom_bind,
+                                       uint16_t requested_port, int *out_fd,
+                                       uint16_t *out_port)
+{
+	int attempt;
+	int need_random = requested_port == 0;
+	int max_attempts = need_random ? 30 : 1;
+
+	if (custom_bind) {
+		struct in_addr parsed;
+		if (inet_pton(AF_INET, bind_address, &parsed) != 1) {
+			return -2;
+		}
+	}
+	for (attempt = 0; attempt < max_attempts; attempt++) {
+		uint16_t port = requested_port;
+		unsigned value = 0;
+		if (need_random) {
+			if (sid_crypto_random(&value, sizeof(value)) != 0) {
+				return -1;
+			}
+			port = (uint16_t)(49200u + (value % (61199u - 49200u + 1u)));
+		}
+		if (!custom_bind) {
+			if (pairable_host_listen_ipv6(port, out_fd, out_port) == 0
+			    || pairable_host_listen_ipv4("0.0.0.0", port, out_fd, out_port) == 0) {
+				return 0;
+			}
+		} else {
+			int result = pairable_host_listen_ipv4(bind_address, port, out_fd, out_port);
+			if (result == 0) {
+				return 0;
+			}
+			if (result == -2) {
+				return -2;
+			}
+		}
+	}
+	return -1;
+}
+#endif
+#ifndef _WIN32
 
 typedef struct pairable_host_state {
 	pthread_mutex_t lock;
@@ -2336,9 +2468,8 @@ sid_error_t sid_pairable_host_accept_with_options(
 {
 	int listener = -1;
 	int client_fd = -1;
-	struct sockaddr_in address;
-	socklen_t address_len = sizeof(address);
-	int one = 1;
+	int custom_bind;
+	uint16_t bound_port = 0;
 	uint8_t host_alt_irk[16];
 	pairable_host_txt_t txt;
 	const char *name;
@@ -2365,37 +2496,75 @@ sid_error_t sid_pairable_host_accept_with_options(
 	model = (options->model && options->model[0]) ? options->model : "Mac17,7";
 	bind_address = (options->bind_address && options->bind_address[0])
 	               ? options->bind_address : "0.0.0.0";
+	custom_bind = strcmp(bind_address, "0.0.0.0") != 0;
 	port = options->port;
 	pairing_path = (options->pairing_path && options->pairing_path[0])
 	               ? options->pairing_path : NULL;
 
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	if (listener < 0) {
-		return sid_fail(SID_E_IO, "could not create listener socket");
-	}
 #ifdef _WIN32
-	setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+	{
+		int attempt;
+		int need_random = port == 0;
+		int max_attempts = need_random ? 30 : 1;
+		if (custom_bind) {
+			struct in_addr parsed;
+			if (inet_pton(AF_INET, bind_address, &parsed) != 1) {
+				return sid_fail(SID_E_INVALID_ARG, "invalid bind address %s", bind_address);
+			}
+		}
+		for (attempt = 0; attempt < max_attempts && listener < 0; attempt++) {
+			uint16_t try_port = port;
+			struct sockaddr_in address;
+			socklen_t address_len = sizeof(address);
+			unsigned value = 0;
+			int one = 1;
+			if (need_random) {
+				if (sid_crypto_random(&value, sizeof(value)) != 0) {
+					return sid_fail(SID_E_CRYPTO, "could not choose a listen port");
+				}
+				try_port = (uint16_t)(49200u + (value % (61199u - 49200u + 1u)));
+			}
+			listener = socket(AF_INET, SOCK_STREAM, 0);
+			if (listener < 0) {
+				continue;
+			}
+			setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+			memset(&address, 0, sizeof(address));
+			address.sin_family = AF_INET;
+			if (inet_pton(AF_INET, custom_bind ? bind_address : "0.0.0.0",
+			              &address.sin_addr) != 1) {
+				sid_socket_close(listener);
+				listener = -1;
+				continue;
+			}
+			address.sin_port = htons(try_port);
+			if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0
+			    || listen(listener, PAIRABLE_HOST_BACKLOG) != 0
+			    || getsockname(listener, (struct sockaddr *)&address, &address_len) != 0) {
+				sid_socket_close(listener);
+				listener = -1;
+				continue;
+			}
+			bound_port = ntohs(address.sin_port);
+		}
+		if (listener < 0) {
+			return sid_fail(SID_E_IO, "could not listen for pairable host connection");
+		}
+	}
 #else
-	setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	{
+		int opened = pairable_host_open_listener(bind_address, custom_bind, port,
+		                                         &listener, &bound_port);
+		if (opened == -2) {
+			return sid_fail(SID_E_INVALID_ARG, "invalid bind address %s", bind_address);
+		}
+		if (opened != 0) {
+			return sid_fail(SID_E_IO, "could not listen for pairable host connection");
+		}
+	}
 #endif
-	memset(&address, 0, sizeof(address));
-	address.sin_family = AF_INET;
-	if (inet_pton(AF_INET, bind_address, &address.sin_addr) != 1) {
-		sid_socket_close(listener);
-		return sid_fail(SID_E_INVALID_ARG, "invalid bind address %s", bind_address);
-	}
-	address.sin_port = htons(port);
-	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0
-	    || listen(listener, PAIRABLE_HOST_BACKLOG) != 0) {
-		sid_socket_close(listener);
-		return sid_fail(SID_E_IO, "could not listen for pairable host connection");
-	}
-	if (getsockname(listener, (struct sockaddr *)&address, &address_len) != 0) {
-		sid_socket_close(listener);
-		return sid_fail(SID_E_IO, "could not read listener port");
-	}
 	if (actual_port) {
-		*actual_port = ntohs(address.sin_port);
+		*actual_port = bound_port;
 	}
 
 	/* Always generate a fresh host identity (a random identifier and a new
@@ -2431,7 +2600,7 @@ sid_error_t sid_pairable_host_accept_with_options(
 		return result;
 	}
 	if (options->ready_callback) {
-		options->ready_callback(identifier, ntohs(address.sin_port),
+		options->ready_callback(identifier, bound_port,
 		                        txt.keys, txt.values, txt.count, options->user);
 	}
 	free(txt.auth_tag_b64);

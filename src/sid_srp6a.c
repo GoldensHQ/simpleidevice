@@ -1,7 +1,8 @@
 /*
  * sid_srp.c
  * SRP-6a (3072-bit RFC 5054 group, SHA-512) for Apple RemotePairing pair-setup.
- * Mirrors idevice-srp 0.6.0, including its un-padded u/M2 and padded M1.
+ * Matches Apple's CoreUtils / BariStore conventions: u hashes PAD(A) | PAD(B),
+ * M1 hashes minimal A and minimal B (as the peer sent them), M2 minimal A.
  *
  * Copyright (c) 2026 simpleidevice contributors.
  * LGPL-2.1-or-later.
@@ -187,10 +188,13 @@ static BIGNUM *compute_x(const char *pin, const uint8_t *salt, size_t salt_len)
 	return x;
 }
 
+/* u = H(PAD(A) | PAD(B)): both operands are zero-padded to the group width. */
 static int compute_u(const BIGNUM *a, const BIGNUM *b, BIGNUM **out)
 {
 	uint8_t a_bytes[SID_SRP_N_LEN];
 	uint8_t b_bytes[SID_SRP_N_LEN];
+	uint8_t a_pad[SID_SRP_N_LEN];
+	uint8_t b_pad[SID_SRP_N_LEN];
 	uint8_t digest[SID_SRP_HASH_LEN];
 	size_t a_len = 0;
 	size_t b_len = 0;
@@ -200,9 +204,11 @@ static int compute_u(const BIGNUM *a, const BIGNUM *b, BIGNUM **out)
 	    || bn_to_bytes(b, b_bytes, sizeof(b_bytes), &b_len) != 0) {
 		return -1;
 	}
+	pad_to_n(a_bytes, a_len, a_pad);
+	pad_to_n(b_bytes, b_len, b_pad);
 	if (hash_init(&ctx) != 0
-	    || hash_update(ctx, a_bytes, a_len) != 0
-	    || hash_update(ctx, b_bytes, b_len) != 0
+	    || hash_update(ctx, a_pad, sizeof(a_pad)) != 0
+	    || hash_update(ctx, b_pad, sizeof(b_pad)) != 0
 	    || hash_final(ctx, digest) != 0) {
 		return -1;
 	}
@@ -227,8 +233,6 @@ static int compute_proofs_impl(const BIGNUM *a,
 	uint8_t h_user[SID_SRP_HASH_LEN];
 	uint8_t a_bytes[SID_SRP_N_LEN];
 	uint8_t b_bytes[SID_SRP_N_LEN];
-	uint8_t a_pad[SID_SRP_N_LEN];
-	uint8_t b_pad[SID_SRP_N_LEN];
 	size_t a_len = 0;
 	size_t b_len = 0;
 	size_t i;
@@ -248,15 +252,14 @@ static int compute_proofs_impl(const BIGNUM *a,
 	    || bn_to_bytes(b, b_bytes, sizeof(b_bytes), &b_len) != 0) {
 		return -1;
 	}
-	pad_to_n(a_bytes, a_len, a_pad);
-	pad_to_n(b_bytes, b_len, b_pad);
 
+	/* M1 hashes A and B as minimal big-endian bytes, not padded. */
 	if (hash_init(&ctx) != 0
 	    || hash_update(ctx, hng, sizeof(hng)) != 0
 	    || hash_update(ctx, h_user, sizeof(h_user)) != 0
 	    || hash_update(ctx, salt, salt_len) != 0
-	    || hash_update(ctx, a_pad, sizeof(a_pad)) != 0
-	    || hash_update(ctx, b_pad, sizeof(b_pad)) != 0
+	    || hash_update(ctx, a_bytes, a_len) != 0
+	    || hash_update(ctx, b_bytes, b_len) != 0
 	    || hash_update(ctx, key, SID_SRP_HASH_LEN) != 0
 	    || hash_final(ctx, m1) != 0) {
 		return -1;
