@@ -2221,9 +2221,14 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			file_count += mb2_handle_receive_files(mobilebackup2, message, backup_directory);
 		} else if (!strcmp(dlmsg, "DLMessageGetFreeDiskSpace")) {
 			uint64_t freespace = 0;
+			uint64_t free_bytes = 0;
+			uint64_t total_bytes = 0;
 			int res = -1;
 #ifdef _WIN32
-			if (GetDiskFreeSpaceEx(backup_directory, (PULARGE_INTEGER)&freespace, NULL, NULL)) {
+			ULARGE_INTEGER free_avail, total_avail;
+			if (GetDiskFreeSpaceEx(backup_directory, &free_avail, &total_avail, NULL)) {
+				free_bytes = (uint64_t)free_avail.QuadPart;
+				total_bytes = (uint64_t)total_avail.QuadPart;
 				res = 0;
 			}
 #else
@@ -2231,16 +2236,44 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			memset(&fs, '\0', sizeof(fs));
 			res = statvfs(backup_directory, &fs);
 			if (res == 0) {
-				freespace = (uint64_t)fs.f_bavail * (uint64_t)fs.f_frsize;
+				free_bytes = (uint64_t)fs.f_bavail * (uint64_t)fs.f_frsize;
+				total_bytes = (uint64_t)fs.f_blocks * (uint64_t)fs.f_frsize;
 			}
 #endif
+			if (res == 0) {
+				/* BackupAgent2 compares its whole planned upload (+ 128 MiB)
+				 * against this answer before streaming a single file.  On a
+				 * same-device selective backup the plan is data already on
+				 * this volume and the keep-filter drains almost all of it
+				 * (the final protective backup is only a few hundred MB).
+				 * Reporting free bytes makes the device refuse with
+				 * MBErrorDomain/105 when the volume's used capacity exceeds
+				 * its free bytes.  Report capacity for selective runs, as
+				 * the old gateway did (issue #18); the filter and the 5 GB
+				 * preflight bound what is actually written. */
+				if (options->filter != NULL) {
+					freespace = total_bytes > free_bytes ? total_bytes : free_bytes;
+					sid_log_printf(1, "DLMessageGetFreeDiskSpace: selective backup reports "
+						"capacity %.2f GB (free %.2f GB of %.2f GB)\n",
+						(double)freespace / 1073741824.0,
+						(double)free_bytes / 1073741824.0,
+						(double)total_bytes / 1073741824.0);
+				} else {
+					freespace = free_bytes;
+				}
+			}
 			plist_t freespace_item = plist_new_uint(freespace);
 			mobilebackup2_send_status_response(mobilebackup2, res, NULL, freespace_item);
 			plist_free(freespace_item);
 		} else if (!strcmp(dlmsg, "DLMessagePurgeDiskSpace")) {
-			plist_t empty_dict = plist_new_dict();
-			err = mobilebackup2_send_status_response(mobilebackup2, -1, "Operation not supported", empty_dict);
-			plist_free(empty_dict);
+			/* Answer the device's purge request the way Apple's DeviceLink
+			 * does when it has no purge backend (status -1, "failed to
+			 * purge", zero bytes reclaimed) instead of leaving the device
+			 * without a response it understands. */
+			plist_t reclaimed_item = plist_new_uint(0);
+			sid_log_printf(1, "DLMessagePurgeDiskSpace: no purge backend, answering failed\n");
+			err = mobilebackup2_send_status_response(mobilebackup2, -1, "DLPurgeDiskSpace failed to purge", reclaimed_item);
+			plist_free(reclaimed_item);
 		} else if (!strcmp(dlmsg, "DLContentsOfDirectory")) {
 			mb2_handle_list_directory(mobilebackup2, message, backup_directory);
 		} else if (!strcmp(dlmsg, "DLMessageCreateDirectory")) {
