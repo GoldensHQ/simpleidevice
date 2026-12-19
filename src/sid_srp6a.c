@@ -1,8 +1,10 @@
 /*
  * sid_srp.c
  * SRP-6a (3072-bit RFC 5054 group, SHA-512) for Apple RemotePairing pair-setup.
- * Matches Apple's CoreUtils / BariStore conventions: u hashes PAD(A) | PAD(B),
- * M1 hashes minimal A and minimal B (as the peer sent them), M2 minimal A.
+ * Matches idevice-srp 0.6.0 (used by AirCard): u = H(A | B) with the minimal
+ * big-endian bytes of A and B, M1 = H(H(N)^H(g) | H(user) | salt | PAD(A) |
+ * PAD(B) | K), M2 = H(A | M1 | K) with minimal A. The server side also accepts
+ * the other padding combinations as fallbacks.
  *
  * Copyright (c) 2026 simpleidevice contributors.
  * LGPL-2.1-or-later.
@@ -188,8 +190,9 @@ static BIGNUM *compute_x(const char *pin, const uint8_t *salt, size_t salt_len)
 	return x;
 }
 
-/* u = H(PAD(A) | PAD(B)): both operands are zero-padded to the group width. */
-static int compute_u(const BIGNUM *a, const BIGNUM *b, BIGNUM **out)
+/* u = H(A | B): minimal big-endian, or zero-padded to the group width when
+ * padded is non-zero. */
+static int compute_u(const BIGNUM *a, const BIGNUM *b, int padded, BIGNUM **out)
 {
 	uint8_t a_bytes[SID_SRP_N_LEN];
 	uint8_t b_bytes[SID_SRP_N_LEN];
@@ -199,16 +202,31 @@ static int compute_u(const BIGNUM *a, const BIGNUM *b, BIGNUM **out)
 	size_t a_len = 0;
 	size_t b_len = 0;
 	EVP_MD_CTX *ctx = NULL;
+	const uint8_t *a_in;
+	const uint8_t *b_in;
+	size_t a_in_len;
+	size_t b_in_len;
 
 	if (bn_to_bytes(a, a_bytes, sizeof(a_bytes), &a_len) != 0
 	    || bn_to_bytes(b, b_bytes, sizeof(b_bytes), &b_len) != 0) {
 		return -1;
 	}
-	pad_to_n(a_bytes, a_len, a_pad);
-	pad_to_n(b_bytes, b_len, b_pad);
+	if (padded) {
+		pad_to_n(a_bytes, a_len, a_pad);
+		pad_to_n(b_bytes, b_len, b_pad);
+		a_in = a_pad;
+		a_in_len = sizeof(a_pad);
+		b_in = b_pad;
+		b_in_len = sizeof(b_pad);
+	} else {
+		a_in = a_bytes;
+		a_in_len = a_len;
+		b_in = b_bytes;
+		b_in_len = b_len;
+	}
 	if (hash_init(&ctx) != 0
-	    || hash_update(ctx, a_pad, sizeof(a_pad)) != 0
-	    || hash_update(ctx, b_pad, sizeof(b_pad)) != 0
+	    || hash_update(ctx, a_in, a_in_len) != 0
+	    || hash_update(ctx, b_in, b_in_len) != 0
 	    || hash_final(ctx, digest) != 0) {
 		return -1;
 	}
@@ -219,7 +237,7 @@ static int compute_u(const BIGNUM *a, const BIGNUM *b, BIGNUM **out)
 static int compute_proofs_impl(const BIGNUM *a,
                                const BIGNUM *b,
                                const uint8_t key[SID_SRP_HASH_LEN],
-                               const char *pin,
+                               int padded_ab_for_m1,
                                const uint8_t *salt,
                                size_t salt_len,
                                uint8_t m1[SID_SRP_HASH_LEN],
@@ -233,13 +251,14 @@ static int compute_proofs_impl(const BIGNUM *a,
 	uint8_t h_user[SID_SRP_HASH_LEN];
 	uint8_t a_bytes[SID_SRP_N_LEN];
 	uint8_t b_bytes[SID_SRP_N_LEN];
+	uint8_t a_pad[SID_SRP_N_LEN];
+	uint8_t b_pad[SID_SRP_N_LEN];
 	size_t a_len = 0;
 	size_t b_len = 0;
 	size_t i;
 	EVP_MD_CTX *ctx = NULL;
 
 	(void)context;
-	(void)pin;
 	if (sid_crypto_sha512(SRP_N, SID_SRP_N_LEN, n_hash) != 0
 	    || sid_crypto_sha512(&g_byte, 1, g_hash) != 0
 	    || sid_crypto_sha512("Pair-Setup", 10, h_user) != 0) {
@@ -253,14 +272,27 @@ static int compute_proofs_impl(const BIGNUM *a,
 		return -1;
 	}
 
-	/* M1 hashes A and B as minimal big-endian bytes, not padded. */
+	/* M1 hashes A and B padded to the group width (idevice-srp 0.6.0). */
 	if (hash_init(&ctx) != 0
 	    || hash_update(ctx, hng, sizeof(hng)) != 0
 	    || hash_update(ctx, h_user, sizeof(h_user)) != 0
-	    || hash_update(ctx, salt, salt_len) != 0
-	    || hash_update(ctx, a_bytes, a_len) != 0
-	    || hash_update(ctx, b_bytes, b_len) != 0
-	    || hash_update(ctx, key, SID_SRP_HASH_LEN) != 0
+	    || hash_update(ctx, salt, salt_len) != 0) {
+		return -1;
+	}
+	if (padded_ab_for_m1) {
+		pad_to_n(a_bytes, a_len, a_pad);
+		pad_to_n(b_bytes, b_len, b_pad);
+		if (hash_update(ctx, a_pad, sizeof(a_pad)) != 0
+		    || hash_update(ctx, b_pad, sizeof(b_pad)) != 0) {
+			EVP_MD_CTX_free(ctx);
+			return -1;
+		}
+	} else if (hash_update(ctx, a_bytes, a_len) != 0
+	           || hash_update(ctx, b_bytes, b_len) != 0) {
+		EVP_MD_CTX_free(ctx);
+		return -1;
+	}
+	if (hash_update(ctx, key, SID_SRP_HASH_LEN) != 0
 	    || hash_final(ctx, m1) != 0) {
 		return -1;
 	}
@@ -347,7 +379,7 @@ int sid_srp_client_process(sid_srp_client_t *client,
 	if (BN_mod(b, b, context.n, context.bn) != 1 || BN_is_zero(b)) {
 		goto done;
 	}
-	if (compute_u(a_pub, b, &u) != 0) {
+	if (compute_u(a_pub, b, 0, &u) != 0) {
 		goto done;
 	}
 	gx = BN_new();
@@ -373,7 +405,7 @@ int sid_srp_client_process(sid_srp_client_t *client,
 	if (sid_crypto_sha512(s_bytes, s_len, client->key) != 0) {
 		goto done;
 	}
-	if (compute_proofs_impl(a_pub, b, client->key, pin, salt, salt_len,
+	if (compute_proofs_impl(a_pub, b, client->key, 1, salt, salt_len,
 	                        client->m1, client->m2, &context) != 0) {
 		goto done;
 	}
@@ -495,6 +527,58 @@ done:
 	return ok;
 }
 
+static int server_compute_variant(const srp_context_t *context,
+                                  const BIGNUM *v,
+                                  const BIGNUM *b,
+                                  const BIGNUM *a,
+                                  const BIGNUM *b_pub,
+                                  const uint8_t *salt,
+                                  size_t salt_len,
+                                  int u_padded,
+                                  int m1_padded,
+                                  uint8_t key[SID_SRP_HASH_LEN],
+                                  uint8_t m1[SID_SRP_HASH_LEN],
+                                  uint8_t m2[SID_SRP_HASH_LEN])
+{
+	BIGNUM *u = NULL;
+	BIGNUM *vu = NULL;
+	BIGNUM *base = NULL;
+	BIGNUM *s = NULL;
+	uint8_t bytes[SID_SRP_N_LEN];
+	size_t len = 0;
+	int ok = -1;
+
+	if (compute_u(a, b_pub, u_padded, &u) != 0) {
+		goto done;
+	}
+	vu = BN_new();
+	base = BN_new();
+	s = BN_new();
+	if (!vu || !base || !s) {
+		goto done;
+	}
+	if (BN_mod_exp(vu, v, u, context->n, context->bn) != 1
+	    || BN_mod_mul(base, a, vu, context->n, context->bn) != 1
+	    || BN_mod_exp(s, base, b, context->n, context->bn) != 1) {
+		goto done;
+	}
+	if (bn_to_bytes(s, bytes, sizeof(bytes), &len) != 0
+	    || sid_crypto_sha512(bytes, len, key) != 0) {
+		goto done;
+	}
+	if (compute_proofs_impl(a, b_pub, key, m1_padded, salt, salt_len,
+	                        m1, m2, context) != 0) {
+		goto done;
+	}
+	ok = 0;
+done:
+	BN_free(u);
+	BN_free(vu);
+	BN_free(base);
+	BN_free(s);
+	return ok;
+}
+
 int sid_srp_server_process(sid_srp_server_t *server,
                            const uint8_t *verifier,
                            size_t verifier_len,
@@ -503,17 +587,18 @@ int sid_srp_server_process(sid_srp_server_t *server,
                            const uint8_t *salt,
                            size_t salt_len)
 {
+	static const int variants[4][2] = {
+		{0, 1}, /* idevice-srp 0.6.0 / AirCard: u minimal, M1 padded */
+		{1, 1}, /* u padded, M1 padded */
+		{0, 0}, /* u minimal, M1 minimal */
+		{1, 0}, /* BariStore: u padded, M1 minimal */
+	};
 	srp_context_t context;
 	BIGNUM *v = NULL;
 	BIGNUM *b = NULL;
 	BIGNUM *a = NULL;
 	BIGNUM *b_pub = NULL;
-	BIGNUM *u = NULL;
-	BIGNUM *vu = NULL;
-	BIGNUM *base = NULL;
-	BIGNUM *s = NULL;
-	uint8_t bytes[SID_SRP_N_LEN];
-	size_t len = 0;
+	int index;
 	int ok = -1;
 
 	if (!server || !verifier || verifier_len == 0 || !a_public || a_public_len == 0) {
@@ -532,48 +617,54 @@ int sid_srp_server_process(sid_srp_server_t *server,
 	if (BN_mod(a, a, context.n, context.bn) != 1 || BN_is_zero(a)) {
 		goto done;
 	}
-	if (compute_u(a, b_pub, &u) != 0) {
+	/* Variant 0 lives in the main fields; variants 1..3 in alt_*. */
+	if (server_compute_variant(&context, v, b, a, b_pub, salt, salt_len,
+	                           variants[0][0], variants[0][1],
+	                           server->key, server->m1, server->m2) != 0) {
 		goto done;
 	}
-	vu = BN_new();
-	base = BN_new();
-	s = BN_new();
-	if (!vu || !base || !s) {
-		goto done;
+	for (index = 1; index < 4; index++) {
+		if (server_compute_variant(&context, v, b, a, b_pub, salt, salt_len,
+		                           variants[index][0], variants[index][1],
+		                           server->alt_key[index - 1],
+		                           server->alt_m1[index - 1],
+		                           server->alt_m2[index - 1]) != 0) {
+			goto done;
+		}
 	}
-	if (BN_mod_exp(vu, v, u, context.n, context.bn) != 1
-	    || BN_mod_mul(base, a, vu, context.n, context.bn) != 1
-	    || BN_mod_exp(s, base, b, context.n, context.bn) != 1) {
-		goto done;
-	}
-	if (bn_to_bytes(s, bytes, sizeof(bytes), &len) != 0
-	    || sid_crypto_sha512(bytes, len, server->key) != 0) {
-		goto done;
-	}
-	if (compute_proofs_impl(a, b_pub, server->key, NULL, salt, salt_len,
-	                        server->m1, server->m2, &context) != 0) {
-		goto done;
-	}
+	server->matched_variant = 0;
 	ok = 0;
 done:
 	BN_free(v);
 	BN_free(b);
 	BN_free(a);
 	BN_free(b_pub);
-	BN_free(u);
-	BN_free(vu);
-	BN_free(base);
-	BN_free(s);
 	srp_context_free(&context);
 	return ok;
 }
 
-int sid_srp_server_verify_client(const sid_srp_server_t *server,
+int sid_srp_server_verify_client(sid_srp_server_t *server,
                                  const uint8_t *proof,
                                  size_t proof_len)
 {
+	int index;
+
 	if (!server || !proof || proof_len != SID_SRP_HASH_LEN) {
 		return -1;
 	}
-	return CRYPTO_memcmp(server->m1, proof, SID_SRP_HASH_LEN) == 0 ? 0 : -1;
+	if (CRYPTO_memcmp(server->m1, proof, SID_SRP_HASH_LEN) == 0) {
+		server->matched_variant = 0;
+		return 0;
+	}
+	for (index = 1; index < 4; index++) {
+		if (CRYPTO_memcmp(server->alt_m1[index - 1], proof,
+		                  SID_SRP_HASH_LEN) == 0) {
+			memcpy(server->m1, server->alt_m1[index - 1], SID_SRP_HASH_LEN);
+			memcpy(server->m2, server->alt_m2[index - 1], SID_SRP_HASH_LEN);
+			memcpy(server->key, server->alt_key[index - 1], SID_SRP_HASH_LEN);
+			server->matched_variant = index;
+			return 0;
+		}
+	}
+	return -1;
 }

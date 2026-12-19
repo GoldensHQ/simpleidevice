@@ -1832,6 +1832,7 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 		}
 	}
 	sid_json_free(payload);
+	sid_log_write(2, "pairable host: handshake request received");
 
 	/* Handshake response: response.{forRequestIdentifier, _1.handshake._0}. */
 	top = sid_json_new_object();
@@ -1869,6 +1870,7 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	sid_json_object_set(response, "_1", response_one);
 	sid_json_object_set(top, "response", response);
 	rp_send_plain(channel, top);
+	sid_log_write(2, "pairable host: handshake response sent");
 
 	/* M1. */
 	result = rp_receive_pairing_tlv(channel, &incoming, &incoming_len);
@@ -1921,6 +1923,7 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	}
 	rp_send_pairing_tlv(channel, out.data, out.length);
 	buf_free(&out);
+	sid_log_write(2, "pairable host: M2 sent, pin %s", pin);
 
 	/* M3. */
 	result = rp_receive_pairing_tlv(channel, &incoming, &incoming_len);
@@ -1943,6 +1946,11 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	{
 		tlv_field_t *a_pub = tlv_list_find(&m1, TLV_PUBLIC_KEY);
 		tlv_field_t *proof = tlv_list_find(&m1, TLV_PROOF);
+		size_t a_log_len = a_pub ? a_pub->value.length : 0;
+		size_t proof_log_len = proof ? proof->value.length : 0;
+		int srp_ok = 0;
+		sid_log_write(2, "pairable host: M3 received a_len=%zu proof_len=%zu",
+		              a_log_len, proof_log_len);
 		if (!a_pub || !a_pub->value.length || !proof || proof->value.length != SID_SRP_HASH_LEN
 		    || sid_srp_server_process(&server, verifier, verifier_len,
 		                              a_pub->value.data, a_pub->value.length,
@@ -1951,6 +1959,8 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 		                                    proof->value.length) != 0) {
 			uint8_t state = 4;
 			uint8_t error = 2;
+			sid_log_write(2, "pairable host: SRP auth failed (a_len=%zu proof_len=%zu)",
+			              a_log_len, proof_log_len);
 			tlv_list_free(&m1);
 			memset(&out, 0, sizeof(out));
 			tlv_buf_add(&out, TLV_STATE, &state, 1);
@@ -1959,6 +1969,10 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 			buf_free(&out);
 			return sid_fail(SID_E_AUTH_FAILED, "pairable host: SRP auth failed");
 		}
+		srp_ok = 1;
+		sid_log_write(2, "pairable host: SRP verified variant=%d",
+		              server.matched_variant);
+		(void)srp_ok;
 	}
 	tlv_list_free(&m1);
 
@@ -1974,6 +1988,7 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 	}
 	rp_send_pairing_tlv(channel, out.data, out.length);
 	buf_free(&out);
+	sid_log_write(2, "pairable host: M4 sent");
 
 	/* Setup encryption key for M5/M6. */
 	{
@@ -2037,8 +2052,11 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 		tlv_list_free(&plain_tlv);
 		tlv_list_free(&m1);
 		if (!peer) {
-			return SID_E_PROTOCOL;
+			sid_log_write(2, "pairable host: could not parse peer device info");
+			return sid_fail(SID_E_PROTOCOL, "pairable host: invalid peer device info");
 		}
+		sid_log_write(2, "pairable host: M5 decrypted, peer=%s (%s)",
+		              peer->name ? peer->name : "", peer->model ? peer->model : "");
 
 		/* M6: accessory identity. */
 		memset(&plain, 0, sizeof(plain));
@@ -2136,6 +2154,7 @@ static sid_error_t rp_responder_accept(rp_channel_t *channel,
 		free(cipher);
 		rp_send_pairing_tlv(channel, message.data, message.length);
 		buf_free(&message);
+		sid_log_write(2, "pairable host: M6 sent");
 
 		if (sid_rp_pairing_set_alt_irk(pairing, peer->alt_irk, 16) != SID_E_SUCCESS) {
 			sid_rp_peer_device_free(peer);
@@ -2390,6 +2409,7 @@ static void *pairable_worker(void *argument)
 	size_t i;
 
 	free(args);
+	sid_log_write(2, "pairable host: connection accepted fd=%d", fd);
 
 	pairing = pairable_clone_pairing(state->template_pairing);
 	if (!pairing) {
@@ -2407,6 +2427,12 @@ static void *pairable_worker(void *argument)
 			                             state->pin_callback, state->user,
 			                             &peer, NULL);
 		}
+	}
+	if (result == SID_E_SUCCESS) {
+		sid_log_write(2, "pairable host: connection completed");
+	} else {
+		sid_log_write(2, "pairable host: connection failed: %s",
+		              sid_last_error() ? sid_last_error() : sid_strerror(result));
 	}
 
 	pthread_mutex_lock(&state->lock);
@@ -2708,6 +2734,8 @@ sid_error_t sid_pairable_host_accept_with_options(
 			peer = state.result_peer;
 		} else {
 			failure = state.error ? state.error : SID_E_IO;
+			sid_log_write(2, "pairable host: no connection completed (failure=%d)",
+			              (int)failure);
 		}
 		pthread_mutex_unlock(&state.lock);
 		pthread_mutex_destroy(&state.lock);

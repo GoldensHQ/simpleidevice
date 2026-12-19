@@ -29,6 +29,11 @@ typedef struct sid_srp_server {
 	uint8_t m1[SID_SRP_HASH_LEN];
 	uint8_t m2[SID_SRP_HASH_LEN];
 	uint8_t key[SID_SRP_HASH_LEN];
+	/* Alternative proof/key variants for peers that hash A/B differently. */
+	uint8_t alt_m1[3][SID_SRP_HASH_LEN];
+	uint8_t alt_m2[3][SID_SRP_HASH_LEN];
+	uint8_t alt_key[3][SID_SRP_HASH_LEN];
+	int matched_variant;
 } sid_srp_server_t;
 
 /* Starts the client side: generates a and A. */
@@ -64,7 +69,7 @@ int sid_srp_server_process(sid_srp_server_t *server,
                            const uint8_t *salt,
                            size_t salt_len);
 
-int sid_srp_server_verify_client(const sid_srp_server_t *server,
+int sid_srp_server_verify_client(sid_srp_server_t *server,
                                  const uint8_t *proof,
                                  size_t proof_len);
 
