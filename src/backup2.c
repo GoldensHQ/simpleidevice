@@ -1882,7 +1882,17 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 	}
 
 	sid_log_printf(1, "Started \"%s\" service on port %d.\n", MOBILEBACKUP2_SERVICE_NAME, service->port);
-	mobilebackup2_client_new(device, service, &mobilebackup2);
+	err = mobilebackup2_client_new(device, service, &mobilebackup2);
+	if (err != MOBILEBACKUP2_E_SUCCESS) {
+		/* Without this check the version exchange below runs on a NULL client
+		 * and reports only its own MOBILEBACKUP2_E_INVALID_ARG (-1), hiding the
+		 * real handshake error (-2 unexpected reply, -3 transport, -4 SSL,
+		 * -5 timeout, -6 bad version, -256 device closed the connection). */
+		sid_log_printf(0, "Could not create mobilebackup2 client, error code %d\n", err);
+		result = sid_fail(SID_E_PROTOCOL,
+		                  "Could not create mobilebackup2 client, error code %d", (int)err);
+		goto cleanup;
+	}
 
 	lockdownd_service_descriptor_free(service);
 	service = NULL;
