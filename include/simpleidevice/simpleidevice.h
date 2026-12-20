@@ -10,6 +10,7 @@
 #define SIMPLEIDEVICE_H
 
 #include <simpleidevice/common.h>
+#include <simpleidevice/ca.h>
 #include <simpleidevice/device.h>
 #include <simpleidevice/afc.h>
 #include <simpleidevice/installation_proxy.h>

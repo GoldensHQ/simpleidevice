@@ -32,6 +32,7 @@ nobase_include_HEADERS = \
 	libimobiledevice/property_list_service.h \
 	libimobiledevice/service.h \
 	simpleidevice/common.h \
+	simpleidevice/ca.h \
 	simpleidevice/device.h \
 	simpleidevice/afc.h \
 	simpleidevice/installation_proxy.h \

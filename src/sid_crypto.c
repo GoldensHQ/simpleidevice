@@ -7,13 +7,21 @@
  */
 
 #include "sid_crypto.h"
+#include "sid_internal.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <openssl/bn.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
+#include <openssl/pem.h>
 #include <openssl/rand.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+
+#include <simpleidevice/ca.h>
 
 int sid_crypto_random(void *buffer, size_t length)
 {
@@ -384,4 +392,134 @@ uint8_t *sid_base64_decode(const char *text, size_t length, size_t *out_len)
 		*out_len = (size_t)decoded;
 	}
 	return out;
+}
+
+sid_error_t sid_ca_create_keybag_file(const char *path,
+                                      const char *organization_name,
+                                      uint8_t **certificate_out,
+                                      size_t *certificate_len)
+{
+	EVP_PKEY_CTX *keygen = NULL;
+	EVP_PKEY *key = NULL;
+	X509 *certificate = NULL;
+	X509_NAME *subject = NULL;
+	ASN1_INTEGER *serial = NULL;
+	BIGNUM *serial_number = NULL;
+	unsigned char serial_bytes[16];
+	BIO *bio = NULL;
+	uint8_t *der = NULL;
+	uint8_t *cursor = NULL;
+	int der_len = 0;
+	int remove_partial = 0;
+	sid_error_t result = SID_E_CRYPTO;
+
+	if (!path || !*path || !certificate_out || !certificate_len) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_ca_create_keybag_file: NULL argument");
+	}
+	*certificate_out = NULL;
+	*certificate_len = 0;
+
+	keygen = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+	if (!keygen || EVP_PKEY_keygen_init(keygen) != 1
+	    || EVP_PKEY_CTX_set_rsa_keygen_bits(keygen, 2048) != 1
+	    || EVP_PKEY_keygen(keygen, &key) != 1) {
+		result = sid_fail(SID_E_CRYPTO, "could not generate the supervision RSA key");
+		goto out;
+	}
+
+	certificate = X509_new();
+	if (!certificate) {
+		result = sid_fail(SID_E_CRYPTO, "could not allocate the supervision certificate");
+		goto out;
+	}
+	if (X509_set_version(certificate, 2) != 1
+	    || X509_set_pubkey(certificate, key) != 1) {
+		result = sid_fail(SID_E_CRYPTO, "could not initialise the supervision certificate");
+		goto out;
+	}
+
+	if (RAND_bytes(serial_bytes, sizeof serial_bytes) != 1) {
+		result = sid_fail(SID_E_CRYPTO, "could not generate the certificate serial number");
+		goto out;
+	}
+	serial_bytes[0] &= 0x7f;
+	serial_number = BN_bin2bn(serial_bytes, sizeof serial_bytes, NULL);
+	serial = serial_number ? BN_to_ASN1_INTEGER(serial_number, NULL) : NULL;
+	if (!serial || X509_set_serialNumber(certificate, serial) != 1) {
+		result = sid_fail(SID_E_CRYPTO, "could not set the certificate serial number");
+		goto out;
+	}
+
+	if (X509_gmtime_adj(X509_getm_notBefore(certificate), -60) == NULL
+	    || X509_gmtime_adj(X509_getm_notAfter(certificate), 60 * 60 * 24 * 365 * 10) == NULL) {
+		result = sid_fail(SID_E_CRYPTO, "could not set the certificate validity");
+		goto out;
+	}
+
+	subject = (X509_NAME *)X509_get_subject_name(certificate);
+	if (organization_name && *organization_name
+	    && X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8,
+	                                 (const unsigned char *)organization_name,
+	                                 -1, -1, 0) != 1) {
+		result = sid_fail(SID_E_CRYPTO, "could not set the certificate subject");
+		goto out;
+	}
+	if (X509_set_issuer_name(certificate, subject) != 1
+	    || X509_sign(certificate, key, EVP_sha256()) <= 0) {
+		result = sid_fail(SID_E_CRYPTO, "could not sign the supervision certificate");
+		goto out;
+	}
+
+	bio = BIO_new_file(path, "wb");
+	if (!bio) {
+		result = sid_fail(SID_E_IO, "could not open %s for writing", path);
+		goto out;
+	}
+	remove_partial = 1;
+	if (!PEM_write_bio_PrivateKey(bio, key, NULL, NULL, 0, NULL, NULL)
+	    || !PEM_write_bio_X509(bio, certificate)) {
+		result = sid_fail(SID_E_IO, "could not write the supervision keybag to %s", path);
+		goto out;
+	}
+	if (BIO_free(bio) != 1) {
+		bio = NULL;
+		result = sid_fail(SID_E_IO, "could not write the supervision keybag to %s", path);
+		goto out;
+	}
+	bio = NULL;
+
+	der_len = i2d_X509(certificate, NULL);
+	if (der_len <= 0) {
+		result = sid_fail(SID_E_CRYPTO, "could not encode the supervision certificate");
+		goto out;
+	}
+	der = (uint8_t *)malloc((size_t)der_len);
+	if (!der) {
+		result = sid_fail(SID_E_NO_MEMORY, "could not allocate the supervision certificate");
+		goto out;
+	}
+	cursor = der;
+	if (i2d_X509(certificate, &cursor) != der_len) {
+		result = sid_fail(SID_E_CRYPTO, "could not encode the supervision certificate");
+		goto out;
+	}
+	*certificate_out = der;
+	*certificate_len = (size_t)der_len;
+	der = NULL;
+	result = SID_E_SUCCESS;
+
+out:
+	if (bio) {
+		BIO_free(bio);
+	}
+	if (remove_partial && result != SID_E_SUCCESS) {
+		remove(path);
+	}
+	free(der);
+	ASN1_INTEGER_free(serial);
+	BN_free(serial_number);
+	X509_free(certificate);
+	EVP_PKEY_free(key);
+	EVP_PKEY_CTX_free(keygen);
+	return result;
 }

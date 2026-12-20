@@ -171,6 +171,13 @@ def bind() -> None:
     lib.sid_free_string_list.restype = None
     lib.sid_free_string_list.argtypes = [ctypes.POINTER(ctypes.c_char_p)]
 
+    # --- configuration authority -----------------------------------------
+    lib.sid_ca_create_keybag_file.restype = c_error
+    lib.sid_ca_create_keybag_file.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(c_size),
+    ]
+
     # --- device -----------------------------------------------------------
     lib.sid_device_list_new.restype = c_error
     lib.sid_device_list_new.argtypes = [ctypes.POINTER(c_handle)]
