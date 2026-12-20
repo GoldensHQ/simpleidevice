@@ -209,7 +209,7 @@ INITIALIZER(internal_idevice_init)
 	atexit(internal_idevice_deinit);
 }
 
-const char* libimobiledevice_version()
+const char* libimobiledevice_version(void)
 {
 #ifndef PACKAGE_VERSION
 #error PACKAGE_VERSION is not defined!
@@ -1095,11 +1095,28 @@ static ssl_cb_ret_type_t internal_ssl_read(idevice_connection_t connection, char
 		} else {
 			res = internal_connection_receive_timeout(connection, buffer + pos, (uint32_t)length - pos, &bytes, (unsigned int)timeout);
 		}
+		if (res == IDEVICE_E_TIMEOUT && pos > 0) {
+			/* Part of what the TLS layer asked for (a record header or body) has
+			 * already been consumed from the socket. Returning an error here
+			 * would drop those bytes and leave the TLS stream out of sync, so
+			 * every later SSL_read fails. Keep waiting for the rest instead. */
+			pos += bytes;
+			continue;
+		}
 		if (res != IDEVICE_E_SUCCESS) {
 			if (res != IDEVICE_E_TIMEOUT) {
 				debug_info("ERROR: %s returned %d", (timeout == (unsigned int)-1) ? "internal_connection_receive" : "internal_connection_receive_timeout", res);
 			}
 			connection->status = res;
+#ifdef HAVE_GNUTLS
+			/* Tell GnuTLS why the pull function failed. Without this, GnuTLS
+			 * looks at the system errno, which is unrelated here, and treats a
+			 * receive timeout as a fatal GNUTLS_E_PULL_ERROR that invalidates
+			 * the session, so every following read fails as well. */
+			if (connection->ssl_data && connection->ssl_data->session) {
+				gnutls_transport_set_errno(connection->ssl_data->session, (res == IDEVICE_E_TIMEOUT) ? EAGAIN : EIO);
+			}
+#endif
 			return -1;
 		}
 		debug_info("read %i bytes", bytes);

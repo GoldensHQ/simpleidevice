@@ -145,13 +145,13 @@ am__installdirs = "$(DESTDIR)$(libdir)" "$(DESTDIR)$(pkgconfigdir)"
 LTLIBRARIES = $(lib_LTLIBRARIES)
 am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	property_list_service.lo device_link_service.lo lockdown.lo \
-	lockdown-cu.lo afc.lo file_relay.lo notification_proxy.lo \
-	installation_proxy.lo sbservices.lo mobile_image_mounter.lo \
-	screenshotr.lo mobilesync.lo mobilebackup.lo house_arrest.lo \
-	mobilebackup2.lo misagent.lo restore.lo diagnostics_relay.lo \
-	heartbeat.lo debugserver.lo webinspector.lo \
-	mobileactivation.lo preboard.lo companion_proxy.lo \
-	reverse_proxy.lo syslog_relay.lo ostrace.lo \
+	lockdown-cu.lo crypto-common.lo afc.lo file_relay.lo \
+	notification_proxy.lo installation_proxy.lo sbservices.lo \
+	mobile_image_mounter.lo screenshotr.lo mobilesync.lo \
+	mobilebackup.lo house_arrest.lo mobilebackup2.lo misagent.lo \
+	restore.lo diagnostics_relay.lo heartbeat.lo debugserver.lo \
+	webinspector.lo mobileactivation.lo preboard.lo \
+	companion_proxy.lo reverse_proxy.lo syslog_relay.lo ostrace.lo \
 	bt_packet_logger.lo backup2.lo sid_error.lo sid_device.lo \
 	sid_afc.lo sid_installation_proxy.lo sid_house_arrest.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
@@ -197,7 +197,8 @@ depcomp = $(SHELL) $(top_srcdir)/depcomp
 am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/bt_packet_logger.Plo \
-	./$(DEPDIR)/companion_proxy.Plo ./$(DEPDIR)/debugserver.Plo \
+	./$(DEPDIR)/companion_proxy.Plo ./$(DEPDIR)/crypto-common.Plo \
+	./$(DEPDIR)/debugserver.Plo \
 	./$(DEPDIR)/device_link_service.Plo \
 	./$(DEPDIR)/diagnostics_relay.Plo ./$(DEPDIR)/file_relay.Plo \
 	./$(DEPDIR)/heartbeat.Plo ./$(DEPDIR)/house_arrest.Plo \
@@ -538,6 +539,7 @@ libimobiledevice_1_0_la_SOURCES = \
 	device_link_service.c device_link_service.h \
 	lockdown.c lockdown.h \
 	lockdown-cu.c \
+	crypto-common.c crypto-common.h \
 	afc.c afc.h \
 	file_relay.c file_relay.h \
 	notification_proxy.c notification_proxy.h \
@@ -683,6 +685,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/backup2.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/bt_packet_logger.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/companion_proxy.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/crypto-common.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/debugserver.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/device_link_service.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/diagnostics_relay.Plo@am__quote@ # am--include-marker
@@ -990,6 +993,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/backup2.Plo
 	-rm -f ./$(DEPDIR)/bt_packet_logger.Plo
 	-rm -f ./$(DEPDIR)/companion_proxy.Plo
+	-rm -f ./$(DEPDIR)/crypto-common.Plo
 	-rm -f ./$(DEPDIR)/debugserver.Plo
 	-rm -f ./$(DEPDIR)/device_link_service.Plo
 	-rm -f ./$(DEPDIR)/diagnostics_relay.Plo
@@ -1099,6 +1103,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/backup2.Plo
 	-rm -f ./$(DEPDIR)/bt_packet_logger.Plo
 	-rm -f ./$(DEPDIR)/companion_proxy.Plo
+	-rm -f ./$(DEPDIR)/crypto-common.Plo
 	-rm -f ./$(DEPDIR)/debugserver.Plo
 	-rm -f ./$(DEPDIR)/device_link_service.Plo
 	-rm -f ./$(DEPDIR)/diagnostics_relay.Plo

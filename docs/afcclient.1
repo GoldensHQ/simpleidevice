@@ -35,11 +35,11 @@ Create a (symbolic) link to file named LINKNAME. \f[B]NOTE: This feature has bee
 .B rm [-rf] PATH
 remove item at PATH
 .TP
-.B get [-rf] PATH [LOCALPATH]
-transfer file at PATH from device to LOCALPATH, or current directory if omitted. If LOCALPATH is a directory, the file will be stored inside the directory.
+.B get [-rfp] PATH [LOCALPATH]
+transfer file at PATH from device to LOCALPATH, or current directory if omitted. If LOCALPATH is a directory, the file will be stored inside the directory. With \fB-p\fR the modification time of each transferred file is preserved.
 .TP
-.B put [-rf] LOCALPATH [PATH]
-transfer local file at LOCALPATH to device at PATH, or current directory if omitted. If PATH is a directory, the file will be stored inside the directory.
+.B put [-rfp] LOCALPATH [PATH]
+transfer local file at LOCALPATH to device at PATH, or current directory if omitted. If PATH is a directory, the file will be stored inside the directory. With \fB-p\fR the modification time of each transferred file is preserved.
 .TP
 
 .SH OPTIONS
@@ -55,6 +55,9 @@ Access the app container directory of the app with given \f[B]appid\f[]
 .TP
 .B \--documents <appid>
 Access the Documents directory of the app with given \f[B]appid\f[]
+.TP
+.B \-\-root
+Access the root filesystem via the \f[B]com.apple.afc2\f[] service (only available on jailbroken devices). Cannot be combined with \f[B]--container\f[] or \f[B]--documents\f[].
 .TP
 .B \-h, \-\-help
 Prints usage information

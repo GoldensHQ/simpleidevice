@@ -39,11 +39,14 @@
 #include <dirent.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 
 #ifdef _WIN32
 #include <windows.h>
 #include <sys/time.h>
-#include <conio.h>
+#include <io.h>
+#include <sys/utime.h>
+#define isatty _isatty
 #define sleep(x) Sleep(x*1000)
 #define S_IFMT          0170000         /* [XSI] type of file mask */
 #define S_IFIFO         0010000         /* [XSI] named pipe (fifo) */
@@ -58,7 +61,6 @@
 #define S_ISSOCK(m)     (((m) & S_IFMT) == S_IFSOCK)    /* socket */
 #else
 #include <sys/time.h>
-#include <termios.h>
 #endif
 
 #ifdef HAVE_READLINE
@@ -92,6 +94,11 @@ static int use_network = 0;
 static idevice_subscription_context_t context = NULL;
 static char* curdir = NULL;
 static size_t curdir_len = 0;
+/* 1 if stdin and stdout are terminals, 0 if used from a script or pipe */
+static int interactive = 0;
+static int stop_requested = 0;
+static int errors = 0;
+static const char* myname = "afcclient";
 
 static int file_exists(const char* path)
 {
@@ -126,6 +133,7 @@ static void print_usage(int argc, char **argv, int is_error)
 		"  -n, --network         connect to network device (not recommended!)\n"
 		"  --container <appid>   Access container of given app\n"
 		"  --documents <appid>   Access Documents directory of given app\n"
+		"  --root                Access the root filesystem (com.apple.afc2, jailbroken devices)\n"
 		"  -h, --help            prints usage information\n" \
 		"  -d, --debug           enable communication debugging\n" \
 		"  -v, --version         prints version information\n" \
@@ -138,40 +146,29 @@ static void print_usage(int argc, char **argv, int is_error)
 	);
 }
 
-#ifndef HAVE_READLINE
-#ifdef _WIN32
-#define BS_CC '\b'
-#else
-#define BS_CC 0x7f
-#define getch getchar
-#endif
 static void get_input(char *buf, int maxlen)
 {
 	int len = 0;
 	int c;
 
-	while ((c = getch())) {
+	while ((c = getchar()) != EOF) {
 		if ((c == '\r') || (c == '\n')) {
 			break;
 		}
-		if (isprint(c)) {
-			if (len < maxlen-1)
-				buf[len++] = c;
-		} else if (c == BS_CC) {
-			if (len > 0) {
-				fputs("\b \b", stdout);
-				len--;
-			}
+		if (len < maxlen-1) {
+			buf[len++] = c;
 		}
 	}
 	buf[len] = 0;
+	if (c == EOF) {
+		/* no more input, exit after processing what we got */
+		stop_requested++;
+	}
 }
-#endif
 
 #define OPT_DOCUMENTS 1
 #define OPT_CONTAINER 2
-
-int stop_requested = 0;
+#define OPT_ROOT 3
 
 static void handle_signal(int sig)
 {
@@ -195,8 +192,8 @@ static void handle_help(afc_client_t afc, int argc, char** argv)
 	printf("ln [-s] FILE [LINK] - create a (symbolic) link to file named LINKNAME\n");
 	printf("        NOTE: This feature has been disabled in newer versions of iOS.\n");
 	printf("rm PATH - remove item at PATH\n");
-	printf("get [-rf] PATH [LOCALPATH] - transfer file at PATH from device to LOCALPATH\n");
-	printf("put [-rf] LOCALPATH [PATH] - transfer local file at LOCALPATH to device at PATH\n");
+	printf("get [-rfp] PATH [LOCALPATH] - transfer file at PATH from device to LOCALPATH\n");
+	printf("put [-rfp] LOCALPATH [PATH] - transfer local file at LOCALPATH to device at PATH\n");
 	printf("\n");
 }
 
@@ -325,7 +322,9 @@ static char* get_realpath(const char* path)
 
 	for (int i = 0; i < c_count; i++) {
 		if (!strcmp(comps[i].str, "..")) {
-			o--;
+			if (o > 1) {
+				o--;
+			}
 			continue;
 		} else if (!strcmp(comps[i].str, ".")) {
 			continue;
@@ -374,7 +373,8 @@ static void handle_devinfo(afc_client_t afc, int argc, char** argv)
 			plist_write_to_stream(info, stdout, PLIST_FORMAT_JSON, PLIST_OPT_NONE);
 		}
 	} else {
-		printf("Error: Failed to get device info: %s (%d)\n", afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to get device info: %s (%d)\n", myname, afc_strerror(err), err);
+		errors++;
 	}
 	plist_free(info);
 }
@@ -420,14 +420,16 @@ static int get_file_info_stat(afc_client_t afc, const char* path, struct afc_fil
 static void handle_file_info(afc_client_t afc, int argc, char** argv)
 {
 	if (argc < 1) {
-		printf("Error: Missing PATH.\n");
+		fprintf(stderr, "%s: Missing PATH.\n", myname);
+		errors++;
 		return;
 	}
 
 	plist_t info = NULL;
 	char* abspath = get_absolute_path(argv[0]);
 	if (!abspath) {
-		printf("Error: Invalid argument\n");
+		fprintf(stderr, "%s: Invalid argument\n", myname);
+		errors++;
 		return;
 	}
 	afc_error_t err = afc_get_file_info_plist(afc, abspath, &info);
@@ -438,7 +440,8 @@ static void handle_file_info(afc_client_t afc, int argc, char** argv)
 			plist_write_to_stream(info, stdout, PLIST_FORMAT_JSON, PLIST_OPT_NONE);
 		}
 	} else {
-		printf("Error: Failed to get file info for %s: %s (%d)\n", argv[0], afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to get file info for %s: %s (%d)\n", myname, argv[0], afc_strerror(err), err);
+		errors++;
 	}
 	plist_free(info);
 	free(abspath);
@@ -518,7 +521,8 @@ static void handle_list(afc_client_t afc, int argc, char** argv)
 	}
 	char* abspath = get_absolute_path(path);
 	if (!abspath) {
-		printf("Error: Invalid argument\n");
+		fprintf(stderr, "%s: Invalid argument\n", myname);
+		errors++;
 		return;
 	}
 	int abspath_is_root = strcmp(abspath, "/") == 0;
@@ -529,7 +533,8 @@ static void handle_list(afc_client_t afc, int argc, char** argv)
 		print_file_info(afc, abspath, list_verbose);
 		return;
 	} else if (err != AFC_E_SUCCESS) {
-		printf("Error: Failed to list '%s': %s (%d)\n", path, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to list '%s': %s (%d)\n", myname, path, afc_strerror(err), err);
+		errors++;
 		free(abspath);
 		return;
 	}
@@ -558,23 +563,27 @@ static void handle_list(afc_client_t afc, int argc, char** argv)
 static void handle_rename(afc_client_t afc, int argc, char** argv)
 {
 	if (argc != 2) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	char* srcpath = get_absolute_path(argv[0]);
 	if (!srcpath) {
-		printf("Error: Invalid argument\n");
+		fprintf(stderr, "%s: Invalid argument\n", myname);
+		errors++;
 		return;
 	}
 	char* dstpath = get_absolute_path(argv[1]);
 	if (!dstpath) {
 		free(srcpath);
-		printf("Error: Invalid argument\n");
+		fprintf(stderr, "%s: Invalid argument\n", myname);
+		errors++;
 		return;
 	}
 	afc_error_t err = afc_rename_path(afc, srcpath, dstpath);
 	if (err != AFC_E_SUCCESS) {
-		printf("Error: Failed to rename '%s' -> '%s': %s (%d)\n", argv[0], argv[1], afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to rename '%s' -> '%s': %s (%d)\n", myname, argv[0], argv[1], afc_strerror(err), err);
+		errors++;
 	}
 	free(srcpath);
 	free(dstpath);
@@ -585,12 +594,14 @@ static void handle_mkdir(afc_client_t afc, int argc, char** argv)
 	for (int i = 0; i < argc; i++) {
 		char* abspath = get_absolute_path(argv[i]);
 		if (!abspath) {
-			printf("Error: Invalid argument '%s'\n", argv[i]);
+			fprintf(stderr, "%s: Invalid argument '%s'\n", myname, argv[i]);
+			errors++;
 			continue;
 		}
 		afc_error_t err = afc_make_directory(afc, abspath);
 		if (err != AFC_E_SUCCESS) {
-			printf("Error: Failed to create directory '%s': %s (%d)\n", argv[i], afc_strerror(err), err);
+			fprintf(stderr, "%s: Failed to create directory '%s': %s (%d)\n", myname, argv[i], afc_strerror(err), err);
+			errors++;
 		}
 		free(abspath);
 	}
@@ -599,7 +610,8 @@ static void handle_mkdir(afc_client_t afc, int argc, char** argv)
 static void handle_link(afc_client_t afc, int argc, char** argv)
 {
 	if (argc < 2) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	afc_link_type_t link_type = AFC_HARDLINK;
@@ -609,42 +621,39 @@ static void handle_link(afc_client_t afc, int argc, char** argv)
 		link_type = AFC_SYMLINK;
 	}
 	if (argc < 1 || argc > 2) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	const char *link_name = (argc == 1) ? path_get_basename(argv[0]) : argv[1];
 	char* abs_link_name = get_absolute_path(link_name);
 	if (!abs_link_name) {
-		printf("Error: Invalid argument\n");
+		fprintf(stderr, "%s: Invalid argument\n", myname);
+		errors++;
 		return;
 	}
 	afc_error_t err = afc_make_link(afc, link_type, argv[0], link_name);
 	if (err != AFC_E_SUCCESS) {
-		printf("Error: Failed to create %s link for '%s' at '%s': %s (%d)\n", (link_type == AFC_HARDLINK) ? "hard" : "symbolic", argv[0], link_name, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to create %s link for '%s' at '%s': %s (%d)\n", myname, (link_type == AFC_HARDLINK) ? "hard" : "symbolic", argv[0], link_name, afc_strerror(err), err);
+		errors++;
 	}
 }
 
 static int ask_yesno(const char* prompt)
 {
-	int ret = 0;
 #ifdef HAVE_READLINE
-	char* result = readline(prompt);
-	if (result && result[0] == 'y') {
-		ret = 1;
+	if (interactive) {
+		char* result = readline(prompt);
+		int ret = (result && result[0] == 'y');
+		free(result);
+		return ret;
 	}
-#else
+#endif
 	char cmdbuf[2] = {0, };
 	printf("%s", prompt);
 	fflush(stdout);
 	get_input(cmdbuf, sizeof(cmdbuf));
-	if (cmdbuf[0] == 'y') {
-		ret = 1;
-	}
-#endif
-#ifdef HAVE_READLINE
-	free(result);
-#endif
-	return ret;
+	return (cmdbuf[0] == 'y');
 }
 
 static void handle_remove(afc_client_t afc, int argc, char** argv)
@@ -676,7 +685,8 @@ static void handle_remove(afc_client_t afc, int argc, char** argv)
 	for ( ; i < argc; i++) {
 		char* abspath = get_absolute_path(argv[i]);
 		if (!abspath) {
-			printf("Error: Invalid argument '%s'\n", argv[i]);
+			fprintf(stderr, "%s: Invalid argument '%s'\n", myname, argv[i]);
+			errors++;
 			continue;
 		}
 		afc_error_t err;
@@ -686,27 +696,58 @@ static void handle_remove(afc_client_t afc, int argc, char** argv)
 			err = afc_remove_path(afc, abspath);
 		}
 		if (err != AFC_E_SUCCESS) {
-			printf("Error: Failed to remove '%s': %s (%d)\n", argv[i], afc_strerror(err), err);
+			fprintf(stderr, "%s: Failed to remove '%s': %s (%d)\n", myname, argv[i], afc_strerror(err), err);
+			errors++;
 		}
 		free(abspath);
 	}
 }
 
-static uint8_t get_single_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint64_t file_size, uint8_t force_overwrite)
+static uint64_t local_mtime_ns(const struct stat *st)
+{
+#if defined(__APPLE__)
+	return (uint64_t) st->st_mtimespec.tv_sec * 1000000000ULL + st->st_mtimespec.tv_nsec;
+#elif defined(_WIN32)
+	return (uint64_t) st->st_mtime * 1000000000ULL;
+#else
+	return (uint64_t) st->st_mtim.tv_sec * 1000000000ULL + st->st_mtim.tv_nsec;
+#endif
+}
+
+static int set_local_mtime(const char *path, uint64_t mtime_ns)
+{
+#ifdef _WIN32
+	struct _utimbuf ut;
+	ut.actime = ut.modtime = (time_t) (mtime_ns / 1000000000ULL);
+	return _utime(path, &ut);
+#else
+	struct timespec ts[2];
+	ts[0].tv_sec = 0;
+	ts[0].tv_nsec = UTIME_OMIT;
+	ts[1].tv_sec = (time_t) (mtime_ns / 1000000000ULL);
+	ts[1].tv_nsec = (long) (mtime_ns % 1000000000ULL);
+	return utimensat(AT_FDCWD, path, ts, 0);
+#endif
+}
+
+static uint8_t get_single_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint64_t file_size, uint64_t mtime, uint8_t force_overwrite, uint8_t preserve)
 {
 	uint64_t fh = 0;
 	afc_error_t err = afc_file_open(afc, srcpath, AFC_FOPEN_RDONLY, &fh);
 	if (err != AFC_E_SUCCESS) {
-		printf("Error: Failed to open file '%s': %s (%d)\n", srcpath, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to open file '%s': %s (%d)\n", myname, srcpath, afc_strerror(err), err);
+		errors++;
 		return 0;
 	}
 	if (file_exists(dstpath) && !force_overwrite) {
-		printf("Error: Failed to overwrite existing file without '-f' option: %s\n", dstpath);
+		fprintf(stderr, "%s: Failed to overwrite existing file without '-f' option: %s\n", myname, dstpath);
+		errors++;
 		return 0;
 	}
 	FILE *f = fopen(dstpath, "wb");
 	if (!f) {
-		printf("Error: Failed to open local file '%s': %s\n", dstpath, strerror(errno));
+		fprintf(stderr, "%s: Failed to open local file '%s': %s\n", myname, dstpath, strerror(errno));
+		errors++;
 		return 0;
 	}
 	struct timeval t1;
@@ -735,7 +776,8 @@ static uint8_t get_single_file(afc_client_t afc, const char *srcpath, const char
 				if (progress) {
 					printf("\n");
 				}
-				printf("Error: Failed to write to local file\n");
+				fprintf(stderr, "%s: Failed to write to local file\n", myname);
+				errors++;
 				succeed = 0;
 				break;
 			}
@@ -758,12 +800,18 @@ static uint8_t get_single_file(afc_client_t afc, const char *srcpath, const char
 		printf("\n");
 	}
 	if (err != AFC_E_SUCCESS) {
-		printf("Error: Failed to read from file '%s': %s (%d)\n", srcpath, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to read from file '%s': %s (%d)\n", myname, srcpath, afc_strerror(err), err);
+		errors++;
 		succeed = 0;
 	}
 	free(buf);
 	fclose(f);
 	afc_file_close(afc, fh);
+	if (preserve && succeed && set_local_mtime(dstpath, mtime) != 0) {
+		fprintf(stderr, "%s: Failed to set modification time of '%s': %s\n", myname, dstpath, strerror(errno));
+		errors++;
+		succeed = 0;
+	}
 	return succeed;
 }
 
@@ -776,18 +824,21 @@ static int __mkdir(const char* path)
 #endif
 }
 
-static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite, uint8_t recursive_get)
+static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite, uint8_t recursive_get, uint8_t preserve)
 {
 	plist_t info = NULL;
 	uint64_t file_size = 0;
+	uint64_t mtime = 0;
 	afc_error_t err = afc_get_file_info_plist(afc, srcpath, &info);
 	if (err == AFC_E_OBJECT_NOT_FOUND) {
-		printf("Error: Failed to read from file '%s': %s (%d)\n", srcpath, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to read from file '%s': %s (%d)\n", myname, srcpath, afc_strerror(err), err);
+		errors++;
 		return 0;
 	}
 	uint8_t is_dir = 0;
 	if (info) {
 		file_size = plist_dict_get_uint(info, "st_size");
+		mtime = plist_dict_get_uint(info, "st_mtime");
 		const char* ifmt = plist_get_string_ptr(plist_dict_get_item(info, "st_ifmt"), NULL);
 		is_dir = (ifmt && !strcmp(ifmt, "S_IFDIR"));
 		plist_free(info);
@@ -795,13 +846,15 @@ static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpa
 	uint8_t succeed = 1;
 	if (is_dir) {
 		if (!recursive_get) {
-			printf("Error: Failed to get a directory without '-r' option: %s\n", srcpath);
+			fprintf(stderr, "%s: Failed to get a directory without '-r' option: %s\n", myname, srcpath);
+			errors++;
 			return 0;
 		}
 		char **entries = NULL;
 		err = afc_read_directory(afc, srcpath, &entries);
 		if (err != AFC_E_SUCCESS) {
-			printf("Error: Failed to list '%s': %s (%d)\n", srcpath, afc_strerror(err), err);
+			fprintf(stderr, "%s: Failed to list '%s': %s (%d)\n", myname, srcpath, afc_strerror(err), err);
+			errors++;
 			return 0;
 		}
 		char **p = entries;
@@ -810,11 +863,13 @@ static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpa
 		// if directory exists, check force_overwrite flag
 		if (is_directory(dstpath)) {
 			if (!force_overwrite) {
-				printf("Error: Failed to write into existing directory without '-f': %s\n", dstpath);
+				fprintf(stderr, "%s: Failed to write into existing directory without '-f': %s\n", myname, dstpath);
+				errors++;
 				return 0;
 			}
 		} else if (__mkdir(dstpath) != 0) {
-			printf("Error: Failed to create directory '%s': %s\n", dstpath, strerror(errno));
+			fprintf(stderr, "%s: Failed to create directory '%s': %s\n", myname, dstpath, strerror(errno));
+			errors++;
 			afc_dictionary_free(entries);
 			return 0;
 		}
@@ -838,7 +893,7 @@ static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpa
 			} else {
 				snprintf(newdst, dst_len, "%s/%s", dstpath, *p);
 			}
-			if (!get_file(afc, testpath, newdst, force_overwrite, recursive_get)) {
+			if (!get_file(afc, testpath, newdst, force_overwrite, recursive_get, preserve)) {
 				succeed = 0;
 				break;
 			}
@@ -848,7 +903,7 @@ static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpa
 		}
 		afc_dictionary_free(entries);
 	} else {
-		succeed = get_single_file(afc, srcpath, dstpath, file_size, force_overwrite);
+		succeed = get_single_file(afc, srcpath, dstpath, file_size, mtime, force_overwrite, preserve);
 	}
 	return succeed;
 }
@@ -856,10 +911,11 @@ static uint8_t get_file(afc_client_t afc, const char *srcpath, const char *dstpa
 static void handle_get(afc_client_t afc, int argc, char **argv)
 {
 	if (argc < 1) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
-	uint8_t force_overwrite = 0, recursive_get = 0;
+	uint8_t force_overwrite = 0, recursive_get = 0, preserve = 0;
 	char *srcpath = NULL;
 	char *dstpath = NULL;
 	int i = 0;
@@ -871,6 +927,8 @@ static void handle_get(afc_client_t afc, int argc, char **argv)
 			recursive_get = 1;
 		} else if (!strcmp(argv[i], "-f")) {
 			force_overwrite = 1;
+		} else if (!strcmp(argv[i], "-p")) {
+			preserve = 1;
 		} else if (!strcmp(argv[i], "-rf") || !strcmp(argv[i], "-fr")) {
 			recursive_get = 1;
 			force_overwrite = 1;
@@ -901,7 +959,8 @@ static void handle_get(afc_client_t afc, int argc, char **argv)
 		}
 		free(tmp);
 	} else {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 
@@ -916,19 +975,19 @@ static void handle_get(afc_client_t afc, int argc, char **argv)
 		} else {
 			snprintf(newdst, len, "%s/%s", dstpath, basen);
 		}
-		get_file(afc, srcpath, newdst, force_overwrite, recursive_get);
+		get_file(afc, srcpath, newdst, force_overwrite, recursive_get, preserve);
 		free(srcpath);
 		free(newdst);
 		free(dstpath);
 	} else {
 		// target is not a dir or does not exist, just try to create or rewrite it
-		get_file(afc, srcpath, dstpath, force_overwrite, recursive_get);
+		get_file(afc, srcpath, dstpath, force_overwrite, recursive_get, preserve);
 		free(srcpath);
 		free(dstpath);
 	}
 }
 
-static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite)
+static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite, uint8_t preserve)
 {
 	plist_t info = NULL;
 	afc_error_t ret = afc_get_file_info_plist(afc, dstpath, &info);
@@ -936,13 +995,15 @@ static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char
 	if (ret == AFC_E_SUCCESS && info) {
 		plist_free(info);
 		if (!force_overwrite) {
-			printf("Error: Failed to write into existing file without '-f' option: %s\n", dstpath);
+			fprintf(stderr, "%s: Failed to write into existing file without '-f' option: %s\n", myname, dstpath);
+			errors++;
 			return 0;
 		}
 	}
 	FILE *f = fopen(srcpath, "rb");
 	if (!f) {
-		printf("Error: Failed to open local file '%s': %s\n", srcpath, strerror(errno));
+		fprintf(stderr, "%s: Failed to open local file '%s': %s\n", myname, srcpath, strerror(errno));
+		errors++;
 		return 0;
 	}
 	struct timeval t1;
@@ -970,7 +1031,8 @@ static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char
 				if (progress) {
 					printf("\n");
 				}
-				printf("Error: Failed to read from local file\n");
+				fprintf(stderr, "%s: Failed to read from local file\n", myname);
+				errors++;
 				succeed = 0;
 			}
 			break;
@@ -983,7 +1045,8 @@ static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char
 				if (progress) {
 					printf("\n");
 				}
-				printf("Error: Failed to write to device file\n");
+				fprintf(stderr, "%s: Failed to write to device file\n", myname);
+				errors++;
 				succeed = 0;
 				break;
 			}
@@ -1002,17 +1065,29 @@ static uint8_t put_single_file(afc_client_t afc, const char *srcpath, const char
 			}
 		}
 	}
+	if (progress) {
+		printf("\n");
+	}
 	free(buf);
 	afc_file_close(afc, fh);
 	fclose(f);
+	if (preserve && succeed) {
+		err = afc_set_file_time(afc, dstpath, local_mtime_ns(&fst));
+		if (err != AFC_E_SUCCESS) {
+			fprintf(stderr, "%s: Failed to set modification time of '%s': %s (%d)\n", myname, dstpath, afc_strerror(err), err);
+			errors++;
+			succeed = 0;
+		}
+	}
 	return succeed;
 }
 
-static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite, uint8_t recursive_put)
+static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpath, uint8_t force_overwrite, uint8_t recursive_put, uint8_t preserve)
 {
 	if (is_directory(srcpath)) {
 		if (!recursive_put) {
-			printf("Error: Failed to put directory without '-r' option: %s\n", srcpath);
+			fprintf(stderr, "%s: Failed to put directory without '-r' option: %s\n", myname, srcpath);
+			errors++;
 			return 0;
 		}
 		plist_t info = NULL;
@@ -1023,11 +1098,13 @@ static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpa
 		if (err == AFC_E_OBJECT_NOT_FOUND) {
 			err = afc_make_directory(afc, dstpath);
 			if (err != AFC_E_SUCCESS) {
-				printf("Error: Failed to create directory '%s': %s (%d)\n", dstpath, afc_strerror(err), err);
+				fprintf(stderr, "%s: Failed to create directory '%s': %s (%d)\n", myname, dstpath, afc_strerror(err), err);
+				errors++;
 				return 0;
 			}
 		} else if (!force_overwrite) {
-			printf("Error: Failed to put existing directory without '-f' option: %s\n", dstpath);
+			fprintf(stderr, "%s: Failed to put existing directory without '-f' option: %s\n", myname, dstpath);
+			errors++;
 			return 0;
 		}
 		afc_get_file_info_plist(afc, dstpath, &info);
@@ -1038,7 +1115,8 @@ static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpa
 			plist_free(info);
 		}
 		if (!is_dir) {
-			printf("Error: Failed to create or access directory: '%s'\n", dstpath);
+			fprintf(stderr, "%s: Failed to create or access directory: '%s'\n", myname, dstpath);
+			errors++;
 			return 0;
 		}
 
@@ -1060,7 +1138,7 @@ static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpa
 					} else {
 						snprintf(newdst, len, "%s/%s", dstpath, ep->d_name);
 					}
-					if (!put_file(afc, fpath, newdst, force_overwrite, recursive_put)) {
+					if (!put_file(afc, fpath, newdst, force_overwrite, recursive_put, preserve)) {
 						free(newdst);
 						free(fpath);
 						return 0;
@@ -1071,11 +1149,12 @@ static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpa
 			}
 			closedir(cur_dir);
 		} else {
-			printf("Error: Failed to visit directory: '%s': %s\n", srcpath, strerror(errno));
+			fprintf(stderr, "%s: Failed to visit directory: '%s': %s\n", myname, srcpath, strerror(errno));
+			errors++;
 			return 0;
 		}
 	} else {
-		return put_single_file(afc, srcpath, dstpath, force_overwrite);
+		return put_single_file(afc, srcpath, dstpath, force_overwrite, preserve);
 	}
 	return 1;
 }
@@ -1083,11 +1162,12 @@ static uint8_t put_file(afc_client_t afc, const char *srcpath, const char *dstpa
 static void handle_put(afc_client_t afc, int argc, char **argv)
 {
 	if (argc < 1) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	int i = 0;
-	uint8_t force_overwrite = 0, recursive_put = 0;
+	uint8_t force_overwrite = 0, recursive_put = 0, preserve = 0;
 	for ( ; i < argc; i++) {
 		if (!strcmp(argv[i], "--")) {
 			i++;
@@ -1096,6 +1176,8 @@ static void handle_put(afc_client_t afc, int argc, char **argv)
 			recursive_put = 1;
 		} else if (!strcmp(argv[i], "-f")) {
 			force_overwrite = 1;
+		} else if (!strcmp(argv[i], "-p")) {
+			preserve = 1;
 		} else if (!strcmp(argv[i], "-rf") || !strcmp(argv[i], "-fr")) {
 			recursive_put = 1;
 			force_overwrite = 1;
@@ -1104,7 +1186,8 @@ static void handle_put(afc_client_t afc, int argc, char **argv)
 		}
 	}
 	if (i >= argc) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	char *srcpath = strdup(argv[i]);
@@ -1124,14 +1207,15 @@ static void handle_put(afc_client_t afc, int argc, char **argv)
 		dstpath = get_absolute_path(tmp);
 		free(tmp);
 	} else {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 	plist_t info = NULL;
 	afc_error_t err = afc_get_file_info_plist(afc, dstpath, &info);
 	// target does not exist, put directly
 	if (err == AFC_E_OBJECT_NOT_FOUND) {
-		put_file(afc, srcpath, dstpath, force_overwrite, recursive_put);
+		put_file(afc, srcpath, dstpath, force_overwrite, recursive_put, preserve);
 		free(srcpath);
 		free(dstpath);
 	} else {
@@ -1155,10 +1239,10 @@ static void handle_put(afc_client_t afc, int argc, char **argv)
 			free(dstpath);
 			dstpath = get_absolute_path(newdst);
 			free(newdst);
-			put_file(afc, srcpath, dstpath, force_overwrite, recursive_put);
+			put_file(afc, srcpath, dstpath, force_overwrite, recursive_put, preserve);
 		} else {
 			//target is common file, rewrite it
-			put_file(afc, srcpath, dstpath, force_overwrite, recursive_put);
+			put_file(afc, srcpath, dstpath, force_overwrite, recursive_put, preserve);
 		}
 		free(srcpath);
 		free(dstpath);
@@ -1173,7 +1257,8 @@ static void handle_pwd(afc_client_t afc, int argc, char** argv)
 static void handle_cd(afc_client_t afc, int argc, char** argv)
 {
 	if (argc != 1) {
-		printf("Error: Invalid number of arguments\n");
+		fprintf(stderr, "%s: Invalid number of arguments\n", myname);
+		errors++;
 		return;
 	}
 
@@ -1192,8 +1277,10 @@ static void handle_cd(afc_client_t afc, int argc, char** argv)
 		}
 		if (p == curdir) {
 			*(p+1) = '\0';
+			curdir_len = 1;
 		} else {
 			*p = '\0';
+			curdir_len = strlen(curdir);
 		}
 		return;
 	}
@@ -1207,17 +1294,18 @@ static void handle_cd(afc_client_t afc, int argc, char** argv)
 		is_dir = (ifmt && !strcmp(ifmt, "S_IFDIR"));
 		plist_free(info);
 	} else {
-		printf("Error: Failed to get file info for %s: %s (%d)\n", path, afc_strerror(err), err);
+		fprintf(stderr, "%s: Failed to get file info for %s: %s (%d)\n", myname, path, afc_strerror(err), err);
+		errors++;
 		free(path);
 		return;
 	}
 
 	if (!is_dir) {
-		printf("Error: '%s' is not a valid directory\n", path);
+		fprintf(stderr, "%s: '%s' is not a valid directory\n", myname, path);
+		errors++;
 		free(path);
 		return;
 	}
-
 	free(curdir);
 	curdir = path;
 	curdir_len = strlen(curdir);
@@ -1235,7 +1323,7 @@ static void parse_cmdline(int* p_argc, char*** p_argv, const char* cmdline)
 	int is_error = 0;
 
 	/* skip initial whitespace */
-	while (isspace(*pos)) pos++;
+	while (isspace((unsigned char)*pos)) pos++;
 	maxlen -= (pos - cmdline);
 
 	tmpbuf = (char*)malloc(maxlen+1);
@@ -1252,7 +1340,8 @@ static void parse_cmdline(int* p_argc, char*** p_argv, const char* cmdline)
 					pos++;
 					break;
 				default:
-					printf("Error: Invalid escape sequence\n");
+					fprintf(stderr, "%s: Invalid escape sequence\n", myname);
+					errors++;
 					is_error++;
 					break;
 			}
@@ -1263,16 +1352,18 @@ static void parse_cmdline(int* p_argc, char*** p_argv, const char* cmdline)
 				qpos = NULL;
 			}
 			pos++;
-		} else if (*pos == '\0' || (!qpos && isspace(*pos))) {
+		} else if (*pos == '\0' || (!qpos && isspace((unsigned char)*pos))) {
 			tmpbuf[tmplen] = '\0';
 			if (*pos == '\0' && qpos) {
-				printf("Error: Unmatched `%c`\n", *qpos);
+				fprintf(stderr, "%s: Unmatched `%c`\n", myname, *qpos);
+				errors++;
 				is_error++;
 				break;
 			}
 			char** new_argv = (char**)realloc(argv, (argc+1)*sizeof(char*));
 			if (new_argv == NULL) {
-				printf("Error: Out of memory?!\n");
+				fprintf(stderr, "%s: Out of memory?!\n", myname);
+				errors++;
 				is_error++;
 				break;
 			}
@@ -1280,7 +1371,8 @@ static void parse_cmdline(int* p_argc, char*** p_argv, const char* cmdline)
 			/* shrink buffer to actual argument size */
 			argv[argc] = (char*)realloc(tmpbuf, tmplen+1);
 			if (!argv[argc]) {
-				printf("Error: Out of memory?!\n");
+				fprintf(stderr, "%s: Out of memory?!\n", myname);
+				errors++;
 				is_error++;
 				break;
 			}
@@ -1292,7 +1384,7 @@ static void parse_cmdline(int* p_argc, char*** p_argv, const char* cmdline)
 			maxlen -= tmplen;
 			tmpbuf = (char*)malloc(maxlen+1);
 			tmplen = 0;
-			while (isspace(*pos)) pos++;
+			while (isspace((unsigned char)*pos)) pos++;
 		} else {
 			tmpbuf[tmplen++] = *pos;
 			pos++;
@@ -1354,7 +1446,8 @@ static int process_args(afc_client_t afc, int argc, char** argv)
 		handle_cd(afc, argc-1, argv+1);
 	}
 	else {
-		printf("Unknown command '%s'. Type 'help' to get a list of available commands.\n", argv[0]);
+		fprintf(stderr, "Unknown command '%s'. Type 'help' to get a list of available commands.\n", argv[0]);
+		errors++;
 	}
 	return 0;
 }
@@ -1373,26 +1466,37 @@ static void start_cmdline(afc_client_t afc)
 			plen = plim;
 		}
 		snprintf(prompt, 128, FG_BLACK BG_LIGHT_GRAY "afc:" COLOR_RESET FG_BRIGHT_YELLOW BG_BLUE "%.*s" COLOR_RESET " > ", plen, ppath);
+		char *cmd = NULL;
 #ifdef HAVE_READLINE
-		char* cmd = readline(prompt);
-		if (!cmd || !*cmd) {
-			free(cmd);
-			continue;
+		if (interactive) {
+			cmd = readline(prompt);
+			if (!cmd) {
+				/* EOF (Ctrl-D) */
+				printf("\n");
+				break;
+			}
+			if (*cmd) {
+				add_history(cmd);
+			}
+		} else
+#endif
+		{
+			char cmdbuf[4096];
+			if (interactive) {
+				printf("%s", prompt);
+				fflush(stdout);
+			}
+			get_input(cmdbuf, sizeof(cmdbuf));
+			cmd = strdup(cmdbuf);
 		}
-		add_history(cmd);
+		if (!cmd) {
+			break;
+		}
 		parse_cmdline(&argc, &argv, cmd);
-#else
-		char cmdbuf[4096];
-		printf("%s", prompt);
-		fflush(stdout);
-		get_input(cmdbuf, sizeof(cmdbuf));
-		parse_cmdline(&argc, &argv, cmdbuf);
-#endif
-#ifdef HAVE_READLINE
 		free(cmd);
-#endif
+
 		/* process arguments */
-		if (argv && argv[0]) {
+		if (argv && argv[0] && argv[0][0]) {
 			if (process_args(afc, argc, argv) < 0) {
 				break;
 			}
@@ -1435,6 +1539,9 @@ int main(int argc, char** argv)
 	house_arrest_client_t house_arrest = NULL;
 	const char* service_name = AFC_SERVICE_NAME;
 	int use_container = 0;
+	int use_root = 0;
+
+	interactive = isatty(fileno(stdin)) && isatty(fileno(stdout));
 
 	int c = 0;
 	const struct option longopts[] = {
@@ -1445,6 +1552,7 @@ int main(int argc, char** argv)
 		{ "version", no_argument, NULL, 'v' },
 		{ "documents", required_argument, NULL, OPT_DOCUMENTS },
 		{ "container", required_argument, NULL, OPT_CONTAINER },
+		{ "root", no_argument, NULL, OPT_ROOT },
 		{ NULL, 0, NULL, 0}
 	};
 
@@ -1454,7 +1562,7 @@ int main(int argc, char** argv)
 	signal(SIGPIPE, SIG_IGN);
 #endif
 
-	while ((c = getopt_long(argc, argv, "du:nhv", longopts, NULL)) != -1) {
+	while ((c = getopt_long(argc, argv, "+du:nhv", longopts, NULL)) != -1) {
 		switch (c) {
 		case 'd':
 			idevice_set_debug_level(1);
@@ -1480,6 +1588,9 @@ int main(int argc, char** argv)
 #endif
 			printf("\n");
 			return 0;
+		case OPT_ROOT:
+			use_root = 1;
+			break;
 		case OPT_DOCUMENTS:
 			if (!*optarg) {
 				fprintf(stderr, "ERROR: '--documents' requires a non-empty app ID!\n");
@@ -1502,6 +1613,12 @@ int main(int argc, char** argv)
 			print_usage(argc, argv, 1);
 			return 2;
 		}
+	}
+
+	if (use_root && appid) {
+		fprintf(stderr, "ERROR: '--root' cannot be combined with '--documents' or '--container'.\n");
+		print_usage(argc, argv, 1);
+		return 2;
 	}
 
 	argc -= optind;
@@ -1556,6 +1673,8 @@ int main(int argc, char** argv)
 
 		if (appid) {
 			service_name = HOUSE_ARREST_SERVICE_NAME;
+		} else if (use_root) {
+			service_name = AFC_SERVICE_NAME_ALTERNATE;
 		}
 
 		ldret = lockdownd_start_service(lockdown, service_name, &service);
@@ -1605,8 +1724,13 @@ int main(int argc, char** argv)
 		lockdownd_client_free(lockdown);
 		lockdown = NULL;
 
-		curdir = strdup("/");
-		curdir_len = 1;
+		if (appid && !use_container) {
+			curdir = strdup("/Documents");
+			curdir_len = 10;
+		} else {
+			curdir = strdup("/");
+			curdir_len = 1;
+		}
 
 		if (argc > 0) {
 			// command line mode
@@ -1625,6 +1749,10 @@ int main(int argc, char** argv)
 		lockdownd_client_free(lockdown);
 	}
 	idevice_free(device);
+
+	if (ret == 0 && errors > 0) {
+		ret = 1;
+	}
 
 	return ret;
 }

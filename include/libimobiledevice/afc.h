@@ -33,6 +33,7 @@ extern "C" {
 
 /** Service identifier passed to lockdownd_start_service() to start the AFC service */
 #define AFC_SERVICE_NAME "com.apple.afc"
+#define AFC_SERVICE_NAME_ALTERNATE "com.apple.afc2"
 
 /** Error Codes */
 typedef enum {
@@ -64,6 +65,7 @@ typedef enum {
 	AFC_E_NO_MEM                = 31,
 	AFC_E_NOT_ENOUGH_DATA       = 32,
 	AFC_E_DIR_NOT_EMPTY         = 33,
+	AFC_E_SSL_ERROR             = 34,
 	AFC_E_FORCE_SIGNED_TYPE     = -1
 } afc_error_t;
 
@@ -121,6 +123,22 @@ LIBIMOBILEDEVICE_API afc_error_t afc_client_new(idevice_t device, lockdownd_serv
  * @return AFC_E_SUCCESS on success, or an AFC_E_* error code otherwise.
  */
 LIBIMOBILEDEVICE_API afc_error_t afc_client_start_service(idevice_t device, afc_client_t* client, const char* label);
+
+
+/**
+ * Starts a new AFC service on the specified device and connects to it where the service name is
+ * non-standard.  (There are instances of com.apple.afc2 for root access)
+ *
+ * @param device The device to connect to.
+ * @param client Pointer that will point to a newly allocated afc_client_t upon
+ *        successful return. Must be freed using afc_client_free() after use.
+ * @param label The label to use for communication. Usually the program name.
+ *        Pass NULL to disable sending the label in requests to lockdownd.
+ * @param service_name The service name for the other end of the AFC connection.
+ *
+ * @return AFC_E_SUCCESS on success, or an AFC_E_* error code otherwise.
+ */
+LIBIMOBILEDEVICE_API afc_error_t afc_client_start_service_with_name(idevice_t device, afc_client_t* client, const char* label, const char* service_name);
 
 /**
  * Frees up an AFC client. If the connection was created by the client itself,
@@ -243,6 +261,31 @@ LIBIMOBILEDEVICE_API afc_error_t afc_file_lock(afc_client_t client, uint64_t han
  * @return AFC_E_SUCCESS on success or an AFC_E_* error value.
  */
 LIBIMOBILEDEVICE_API afc_error_t afc_file_read(afc_client_t client, uint64_t handle, char *data, uint32_t length, uint32_t *bytes_read);
+
+/**
+ * Attempts to read the given number of bytes from the given file, starting
+ * at the given offset, without using or changing the file position.
+ *
+ * This is the AFC equivalent of pread(): the offset is sent with the request,
+ * so the read is a single atomic operation on the device. Unlike a call to
+ * afc_file_seek() followed by afc_file_read(), it is safe to use from several
+ * threads sharing the same file handle.
+ *
+ * @note This uses AFC_OP_FILE_READ_OFFSET, which older devices may not
+ *    support. In that case the device answers with AFC_E_UNKNOWN_PACKET_TYPE
+ *    or AFC_E_OP_NOT_SUPPORTED, and callers should fall back to
+ *    afc_file_seek() + afc_file_read() (serialized by the caller).
+ *
+ * @param client The relevant AFC client
+ * @param handle File handle of a previously opened file
+ * @param offset The file offset to start reading from
+ * @param data The pointer to the memory region to store the read data
+ * @param length The number of bytes to read
+ * @param bytes_read The number of bytes actually read.
+ *
+ * @return AFC_E_SUCCESS on success or an AFC_E_* error value.
+ */
+LIBIMOBILEDEVICE_API afc_error_t afc_file_read_with_offset(afc_client_t client, uint64_t handle, uint64_t offset, char *data, uint32_t length, uint32_t *bytes_read);
 
 /**
  * Writes a given number of bytes to a file.
