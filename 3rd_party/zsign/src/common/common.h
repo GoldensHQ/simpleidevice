@@ -12,6 +12,7 @@
 #include <assert.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 
 #if !defined(_WIN32)
 
@@ -32,6 +33,8 @@
 #include <windows.h>
 #include <shlapi.h>
 #include <shellapi.h>
+#include <fileapi.h>
+#include <shlobj.h>
 
 #define _fopen64(fp, path, mode) {fp = fopen(path, mode); }
 #define _fseeki64	_fseeki64
