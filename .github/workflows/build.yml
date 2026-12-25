@@ -18,7 +18,7 @@ jobs:
         include:
           - os: ubuntu-latest
             plat: manylinux_2_28_x86_64
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-26.04-arm
             plat: manylinux_2_28_aarch64
           - os: macos-latest
             plat: macosx_11_0_universal2
@@ -149,3 +149,4 @@ jobs:
         with:
           name: lib-windows
           path: C:/msys64/ucrt64/bin/libimobiledevice*.dll
+
