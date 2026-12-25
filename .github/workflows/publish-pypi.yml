@@ -49,10 +49,12 @@ jobs:
             plat: manylinux_2_28_x86_64
           - os: ubuntu-26.04-arm
             plat: manylinux_2_28_aarch64
-          # macos-26-intel is an Intel runner. Pass -arch flags so the build
-          # produces a universal2 (x86_64 + arm64) binary.
+          # MacPorts installs only x86_64 libraries on the Intel runner, so a
+          # universal2 build cannot link them. Build native wheels per arch.
           - os: macos-26-intel
-            plat: macosx_11_0_universal2
+            plat: macosx_11_0_x86_64
+          - os: macos-26
+            plat: macosx_11_0_arm64
           - os: windows-latest
             plat: win_amd64
     steps:
@@ -62,6 +64,7 @@ jobs:
           submodules: recursive
 
       - name: Set up MSYS2 UCRT64 (Windows)
+        id: msys2
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
         with:
@@ -97,19 +100,15 @@ jobs:
           # Use the rsync ports tarball instead of cloning the whole
           # macports-ports git repo; port sync is much faster.
           sources-provider: 'rsync'
+          # A restored cache skips the installer, so the 'macports' user and
+          # group are missing and 'port install' fails. Do a clean install.
+          cache: 'false'
       - name: Install MacPorts ports (macOS)
         if: runner.os == 'macOS'
         run: |
           sudo /opt/local/bin/port install autoconf automake libtool pkgconf openssl@3 curl libplist libusbmuxd libimobiledevice-glue
           # MacPorts installs to /opt/local; make pkg-config find the libraries.
           echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig" >> $GITHUB_ENV
-
-      - name: Build universal (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          # Intel runner: force a universal2 (x86_64 + arm64) build.
-          echo "CFLAGS=-arch x86_64 -arch arm64" >> $GITHUB_ENV
-          echo "LDFLAGS=-arch x86_64 -arch arm64" >> $GITHUB_ENV
 
       - name: Build libtatsu (Unix)
         if: runner.os != 'Windows'
@@ -153,13 +152,16 @@ jobs:
         working-directory: python
         shell: bash
         env:
-          SIMPLEIDEVICE_PREFIX: ${{ runner.os == 'Windows' && '/ucrt64' || '/usr/local' }}
+          SIMPLEIDEVICE_PREFIX: ${{ runner.os == 'Windows' && format('{0}/ucrt64', steps.msys2.outputs.msys2-location) || '/usr/local' }}
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            export PATH="/ucrt64/bin:$PATH"
+            # MSYS2 is not at C:/msys64 on the runner; resolve its real path.
+            UCRT="$(cygpath -u "$MSYS2_LOCATION")/ucrt64"
+            export PATH="$UCRT/bin:$PATH"
             # On Windows use the MSYS2/UCRT64 Python, not the Windows Python from
             # actions/setup-python, otherwise you get incompatible DLLs.
-            /ucrt64/bin/python.exe bundle_lib.py
+            "$UCRT/bin/python.exe" bundle_lib.py
           else
             python bundle_lib.py
           fi
@@ -167,10 +169,13 @@ jobs:
       - name: Build Python wheel
         working-directory: python
         shell: bash
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            export PATH="/ucrt64/bin:$PATH"
-            PYTHON=/ucrt64/bin/python.exe
+            UCRT="$(cygpath -u "$MSYS2_LOCATION")/ucrt64"
+            export PATH="$UCRT/bin:$PATH"
+            PYTHON="$UCRT/bin/python.exe"
           else
             PYTHON=python
           fi
