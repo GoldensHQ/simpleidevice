@@ -17,8 +17,6 @@
 #if !defined(_WIN32)
 
 #include <unistd.h>
-#include <ftw.h>
-#include <dirent.h>
 #include <libgen.h>
 #include <getopt.h>
 #include <sys/mman.h>
@@ -32,13 +30,15 @@
 
 #include <windows.h>
 #include <shellapi.h>
-#include <shlobj.h>
 
 #define _fopen64(fp, path, mode) {fp = fopen(path, mode); }
 #define _fseeki64	_fseeki64
 #define _ftelli64	_ftelli64
 
 #endif
+
+#include <ftw.h>
+#include <dirent.h>
 
 #include <set>
 #include <map>

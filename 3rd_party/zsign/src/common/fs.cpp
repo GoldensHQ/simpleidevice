@@ -208,12 +208,6 @@ bool ZFile::CreateFolder(const char* szFolder)
 {
 	string strPath = GetFullPath(szFolder);
 	if (!IsFolder(strPath.c_str())) {
-#ifdef _WIN32
-		int32_t nRet = ::SHCreateDirectoryExA(NULL, strPath.c_str(), NULL);
-		if (ERROR_SUCCESS != nRet && ERROR_ALREADY_EXISTS != nRet) {
-			return false;
-		}
-#else
 		size_t pos = 0;
 		pos = strPath.find('/', pos);
 		while (string::npos != pos) {
@@ -233,7 +227,6 @@ bool ZFile::CreateFolder(const char* szFolder)
 			}
 		}
 		return true;
-#endif
 	}
 	return true;
 }
@@ -259,20 +252,7 @@ bool ZFile::RemoveFolder(const char* szFolder)
 		RemoveFile(szFolder);
 		return true;
 	}
-#ifdef _WIN32
-	string strFolder = szFolder;
-	strFolder.push_back('\0');
-
-	SHFILEOPSTRUCTA shfs;
-	memset(&shfs, 0, sizeof(shfs));
-	shfs.wFunc = FO_DELETE;
-	shfs.pFrom = strFolder.c_str();
-	shfs.fFlags = FOF_NOCONFIRMATION;
-	shfs.fFlags |= (FOF_SILENT | FOF_NOERRORUI);
-	return (0 == ::SHFileOperationA(&shfs));
-#else
 	return nftw(szFolder, RemoveFolderCallBack, 64, FTW_DEPTH | FTW_PHYS);
-#endif
 }
 
 bool ZFile::RemoveFolderV(const char* szPath, ...)

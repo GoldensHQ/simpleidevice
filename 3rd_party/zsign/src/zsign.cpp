@@ -9,9 +9,7 @@
 #include "metadata.h"
 #include "certcheck.h"
 
-#ifdef _WIN32
-#include "common_win32.h"
-#else
+#ifndef _WIN32
 #include <sys/wait.h>
 #endif
 

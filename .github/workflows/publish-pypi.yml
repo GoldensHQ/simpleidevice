@@ -93,7 +93,13 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          sudo port install autoconf automake libtool pkg-config openssl@3 curl libplist libusbmuxd libimobiledevice-glue
+          if ! command -v port >/dev/null 2>&1; then
+            echo "MacPorts is not installed; bootstrapping"
+            curl -fsSL -o /tmp/macports.tar.gz https://distfiles.macports.org/macports.tar.gz
+            tar -xzf /tmp/macports.tar.gz -C /tmp
+            (cd /tmp/macports && sudo make install)
+          fi
+          sudo /opt/local/bin/port install autoconf automake libtool pkg-config openssl@3 curl libplist libusbmuxd libimobiledevice-glue
           # MacPorts installs to /opt/local; make pkg-config find the libraries.
           echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig" >> $GITHUB_ENV
 
