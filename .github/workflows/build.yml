@@ -78,8 +78,9 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sudo /opt/local/bin/port install autoconf automake libtool pkgconf openssl@3 curl libplist libusbmuxd libimobiledevice-glue
-          # MacPorts installs to /opt/local; make pkg-config find the libraries.
-          echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig" >> $GITHUB_ENV
+          # MacPorts installs to /opt/local, libtatsu goes to /usr/local; the
+          # MacPorts pkgconf does not search /usr/local by default.
+          echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/usr/local/lib/pkgconfig" >> $GITHUB_ENV
 
       - name: Build libtatsu (Unix)
         if: runner.os != 'Windows'
