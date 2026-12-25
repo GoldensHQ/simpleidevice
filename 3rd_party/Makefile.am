@@ -55,7 +55,8 @@ libzsign_la_LIBADD = $(ssl_lib_LIBS)
 
 if WIN32
 # zsign uses PathIsDirectoryA/PathFileExistsA (shlwapi),
-# SHCreateDirectoryExA/SHFileOperationA (shell32).
-libzsign_la_LIBADD += -lshlwapi -lshell32
+# SHCreateDirectoryExA/SHFileOperationA (shell32), and Winsock for OCSP
+# certificate checks (ws2_32).
+libzsign_la_LIBADD += -lshlwapi -lshell32 -lws2_32
 endif
 

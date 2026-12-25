@@ -94,7 +94,7 @@ host_triplet = @host@
 
 # zsign uses PathIsDirectoryA/PathFileExistsA (shlwapi),
 # SHCreateDirectoryExA/SHFileOperationA (shell32).
-@WIN32_TRUE@am__append_2 = -lshlwapi -lshell32
+@WIN32_TRUE@am__append_2 = -lshlwapi -lshell32 -lws2_32
 subdir = 3rd_party
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/ac_pkg_cython.m4 \
