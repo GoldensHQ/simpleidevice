@@ -94,6 +94,14 @@ def _load(stem: str, env_name: str, what: str, probe: str) -> ctypes.CDLL:
     degrade to "attribute not found" deep inside a call, so every candidate is
     probed and a stock build is reported by name instead.
     """
+    # On Windows, dependent DLLs (libplist, libusbmuxd, ...) must be
+    # discoverable when a bundled copy is loaded from ``_lib``.
+    if sys.platform == "win32":
+        for directory in _search_dirs():
+            try:
+                os.add_dll_directory(str(directory))
+            except (AttributeError, OSError):
+                pass
     errors: list[str] = []
     for candidate in _candidates(stem, env_name):
         try:

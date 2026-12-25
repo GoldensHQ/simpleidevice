@@ -26,3 +26,6 @@ Repository = "https://github.com/GoldensHQ/simpleidevice"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["simpleidevice*"]
+
+[tool.setuptools.package-data]
+simpleidevice = ["_lib/*", "_lib/**/*"]
