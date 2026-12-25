@@ -13,11 +13,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#if defined(_WIN32) && defined(_MSC_VER)
-
-#include "common_win32.h"
-
-#else
+#if !defined(_WIN32)
 
 #include <unistd.h>
 #include <ftw.h>

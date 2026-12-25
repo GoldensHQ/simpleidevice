@@ -20,8 +20,11 @@ jobs:
             plat: manylinux_2_28_x86_64
           - os: ubuntu-26.04-arm
             plat: manylinux_2_28_aarch64
+          # macos-latest on GitHub Actions is Apple Silicon (ARM64). Build for a
+          # specific architecture instead of declaring universal2, which the
+          # single-arch binary does not satisfy.
           - os: macos-latest
-            plat: macosx_11_0_universal2
+            plat: macosx_11_0_arm64
           - os: windows-latest
             plat: win_amd64
     steps:
@@ -51,7 +54,6 @@ jobs:
             mingw-w64-ucrt-x86_64-libimobiledevice-glue
             mingw-w64-ucrt-x86_64-curl
             mingw-w64-ucrt-x86_64-git
-            mingw-w64-ucrt-x86_64-git
 
       - name: Install dependencies (Ubuntu)
         if: runner.os == 'Linux'
@@ -63,7 +65,11 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install autoconf automake libtool pkg-config openssl curl libplist libusbmuxd libimobiledevice-glue
+          brew install autoconf automake libtool pkg-config openssl curl libplist libusbmuxd libimobiledevice-glue openssl@3
+          # openssl@3 is keg-only — without PKG_CONFIG_PATH configure won't find
+          # OpenSSL headers/libraries.
+          echo "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/openssl@3/lib/pkgconfig" >> $GITHUB_ENV
+          echo "PATH=/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/bin:$PATH" >> $GITHUB_ENV
 
       - name: Build libtatsu (Unix)
         if: runner.os != 'Windows'
@@ -103,7 +109,8 @@ jobs:
           make -j$(nproc)
           make install
 
-      - name: Set up Python
+      - name: Set up Python (Unix)
+        if: runner.os != 'Windows'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -116,8 +123,13 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             export PATH="/ucrt64/bin:$PATH"
+            # On Windows use the MSYS2/UCRT64 Python, otherwise PATH gets replaced
+            # by the Windows Python from actions/setup-python and the build ends
+            # up in an incompatible environment.
+            /ucrt64/bin/python.exe bundle_lib.py
+          else
+            python bundle_lib.py
           fi
-          python bundle_lib.py
 
       - name: Build Python wheel
         working-directory: python
@@ -125,10 +137,30 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             export PATH="/ucrt64/bin:$PATH"
+            PYTHON=/ucrt64/bin/python.exe
+          else
+            PYTHON=python
           fi
-          python -m pip install --upgrade build setuptools wheel
-          python -m build --sdist
-          python setup.py bdist_wheel --plat-name ${{ matrix.plat }}
+          # In the matrix we build only the wheel. SDist is built in a separate job
+          # in publish-pypi.yml to avoid duplicate filenames on PyPI.
+          $PYTHON -m pip install --upgrade build setuptools wheel
+          $PYTHON setup.py bdist_wheel --plat-name ${{ matrix.plat }}
+
+      - name: Repair wheel (Linux, auditwheel)
+        if: runner.os == 'Linux'
+        working-directory: python
+        shell: bash
+        run: |
+          python -m pip install auditwheel
+          auditwheel repair --plat ${{ matrix.plat }} -w dist/ dist/*.whl
+
+      - name: Repair wheel (macOS, delocate)
+        if: runner.os == 'macOS'
+        working-directory: python
+        shell: bash
+        run: |
+          python -m pip install delocate
+          delocate-wheel -w dist/ dist/*.whl
 
       - name: Upload wheel
         uses: actions/upload-artifact@v4
@@ -149,4 +181,3 @@ jobs:
         with:
           name: lib-windows
           path: C:/msys64/ucrt64/bin/libimobiledevice*.dll
-
