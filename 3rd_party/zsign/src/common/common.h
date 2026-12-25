@@ -27,6 +27,16 @@
 #define _fseeki64	fseeko
 #define _ftelli64	ftello
 
+#else
+
+#include <windows.h>
+#include <shlapi.h>
+#include <shellapi.h>
+
+#define _fopen64(fp, path, mode) {fp = fopen(path, mode); }
+#define _fseeki64	_fseeki64
+#define _ftelli64	_ftelli64
+
 #endif
 
 #include <set>

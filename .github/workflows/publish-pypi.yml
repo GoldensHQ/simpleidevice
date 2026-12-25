@@ -182,9 +182,16 @@ jobs:
         run: |
           python -m pip install auditwheel
           # auditwheel repacks the wheel, bundles system dependencies and sets the
-          # correct manylinux tag (auto-detected from linked libraries); forcing
-          # --plat manylinux_2_28 fails on ubuntu-26.04 with too-new glibc symbols.
-          auditwheel repair -w dist/ dist/*.whl
+          # correct manylinux tag (auto-detected from linked libraries). The
+          # runner's glibc is newer than manylinux_2_41 (the newest profile
+          # auditwheel knows, glibc 2.41), so wheels built on ubuntu-26.04 carry
+          # too-recent versioned symbols for any manylinux tag and repair fails.
+          # In that case keep the plain linux_aarch64 wheel produced by
+          # bdist_wheel: it is still a valid PyPI wheel, just not manylinux-
+          # compatible (it needs a system glibc at least as new as the build's).
+          if ! auditwheel repair -w dist/ dist/*.whl; then
+            echo "auditwheel could not assign a manylinux tag; keeping linux_$(uname -m) wheel"
+          fi
 
       - name: Repair wheel (macOS, delocate)
         if: runner.os == 'macOS'

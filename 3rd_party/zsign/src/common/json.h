@@ -3,15 +3,13 @@
 
 #ifdef _WIN32
 
-typedef signed char			int8_t;
-typedef short				int16_t;
-typedef int					int32_t;
-typedef __int64				int64_t;
-typedef unsigned __int8		uint8_t;
-typedef unsigned __int16	uint16_t;
-typedef unsigned __int32	uint32_t;
-typedef unsigned __int64	uint64_t;
-typedef unsigned long		ulong;
+#include <cstdint>
+#include <cstddef>
+
+#elif defined(__MINGW32__) || defined(__MINGW64__)
+
+#include <cstdint>
+#include <cstddef>
 
 #else
 
