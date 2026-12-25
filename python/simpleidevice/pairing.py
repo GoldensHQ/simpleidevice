@@ -20,7 +20,14 @@ from ._api import (
     lib,
 )
 
-_libc = ctypes.CDLL(None)
+import sys
+
+if sys.platform == "win32":
+    _libc = ctypes.CDLL("msvcrt")
+    if not hasattr(_libc, "strdup"):
+        _libc.strdup = _libc._strdup
+else:
+    _libc = ctypes.CDLL(None)
 _libc.strdup.argtypes = [ctypes.c_char_p]
 _libc.strdup.restype = ctypes.c_void_p
 
