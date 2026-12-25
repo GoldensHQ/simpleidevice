@@ -126,7 +126,16 @@ string& ZUtil::StringTrim(string& str)
 const char* ZUtil::GetBaseName(const char* path)
 {
 #ifdef _WIN32
-	return ::PathFindFileNameA(path);
+	const char* lastSep = NULL;
+	for (const char* p = path; *p; ++p) {
+		if ('/' == *p || '\\' == *p) {
+			lastSep = p;
+		}
+	}
+	if (NULL != lastSep) {
+		return lastSep + 1;
+	}
+	return path;
 #else
 	return ::basename((char*)path);
 #endif

@@ -64,11 +64,9 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install autoconf automake libtool pkg-config openssl curl libplist libusbmuxd libimobiledevice-glue openssl@3
-          # openssl@3 is keg-only — without PKG_CONFIG_PATH configure won't find
-          # OpenSSL headers/libraries.
-          echo "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/openssl@3/lib/pkgconfig" >> $GITHUB_ENV
-          echo "PATH=/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/bin:$PATH" >> $GITHUB_ENV
+          sudo port install autoconf automake libtool pkg-config openssl@3 curl libplist libusbmuxd libimobiledevice-glue
+          # MacPorts installs to /opt/local; make pkg-config find the libraries.
+          echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig" >> $GITHUB_ENV
 
       - name: Build universal (macOS)
         if: runner.os == 'macOS'
