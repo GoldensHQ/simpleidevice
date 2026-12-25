@@ -64,6 +64,10 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         uses: ukiryu/setup-macports@v1
+        with:
+          # Use the rsync ports tarball instead of cloning the whole
+          # macports-ports git repo; port sync is much faster.
+          sources-provider: 'rsync'
       - name: Install MacPorts ports (macOS)
         if: runner.os == 'macOS'
         run: |

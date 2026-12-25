@@ -30,6 +30,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <getopt.h>
 
 #define _fopen64(fp, path, mode) {fp = fopen(path, mode); }
 #define _fseeki64	_fseeki64
