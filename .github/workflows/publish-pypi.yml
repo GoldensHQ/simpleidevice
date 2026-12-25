@@ -49,10 +49,10 @@ jobs:
             plat: manylinux_2_28_x86_64
           - os: ubuntu-26.04-arm
             plat: manylinux_2_28_aarch64
-          # macos-latest on GitHub Actions is Apple Silicon (ARM64). Build for a
+          # macos-26-arm on GitHub Actions is Apple Silicon (ARM64). Build for a
           # specific architecture instead of declaring universal2, which the
           # single-arch binary does not satisfy.
-          - os: macos-latest
+          - os: macos-26-arm
             plat: macosx_11_0_arm64
           - os: windows-latest
             plat: win_amd64
@@ -164,6 +164,9 @@ jobs:
           fi
           # Explicit plat-name — otherwise the wheel may get py3-none-any /
           # linux_x86_64, which does not match the real platform or conflicts on PyPI.
+          # Python 3.12+ doesn't bundle pip/setuptools — ensurepip first.
+          $PYTHON -m ensurepip --upgrade 2>/dev/null || true
+          $PYTHON -m pip install --upgrade setuptools wheel build
           if [ "$RUNNER_OS" = "Linux" ]; then
             # Don't force a manylinux tag here — auditwheel will pick the highest
             # compatible one based on the actual linked glibc/SONAME versions.
