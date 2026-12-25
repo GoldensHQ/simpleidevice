@@ -4,6 +4,17 @@
 #define S_ISREG(m) (((m)&S_IFMT) == S_IFREG)
 #endif
 
+// mkdir() on MinGW only accepts a single argument (the mode argument
+// version is only available on POSIX systems).
+static inline int zsign_mkdir(const char* path)
+{
+#ifdef _WIN32
+	return ::mkdir(path);
+#else
+	return ::mkdir(path, 0755);
+#endif
+}
+
 map<void*, void*> ZFile::s_mapFiles;
 
 bool ZFile::IsRegularFile(const char* path)
@@ -213,7 +224,7 @@ bool ZFile::CreateFolder(const char* szFolder)
 		while (string::npos != pos) {
 			string strFolder = strPath.substr(0, pos++);
 			if (!strFolder.empty()) {
-				if (0 != mkdir(strFolder.c_str(), 0755)) {
+				if (0 != zsign_mkdir(strFolder.c_str())) {
 					if (EEXIST != errno) {
 						return false;
 					}
@@ -221,7 +232,7 @@ bool ZFile::CreateFolder(const char* szFolder)
 			}
 			pos = strPath.find('/', pos);
 		}
-		if (0 != mkdir(strPath.c_str(), 0755)) {
+		if (0 != zsign_mkdir(strPath.c_str())) {
 			if (EEXIST != errno) {
 				return false;
 			}
