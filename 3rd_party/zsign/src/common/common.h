@@ -31,7 +31,6 @@
 #else
 
 #include <windows.h>
-#include <shlapi.h>
 #include <shellapi.h>
 #include <fileapi.h>
 #include <shlobj.h>
