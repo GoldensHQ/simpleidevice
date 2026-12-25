@@ -40,6 +40,10 @@
 #include <functional>
 using namespace std;
 
+#if defined(_WIN32)
+#include "iconv.h"
+#endif
+
 #define FORMAT_V(x, format) char format[1024] = { 0 }; \
                         	va_list va_args; \
 							va_start(va_args, x); \

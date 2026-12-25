@@ -29,7 +29,9 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
+#ifdef _MSC_VER
 typedef int ssize_t;
+#endif
 #define OCSP_CLOSE_SOCKET(s) closesocket(s)
 #else
 #include <sys/socket.h>

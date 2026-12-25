@@ -8,7 +8,7 @@ version = "1.4.0"
 description = "pymobiledevice3-shaped Python API over the simpleidevice libimobiledevice fork"
 readme = "README.md"
 requires-python = ">=3.9"
-license = "LGPL-2.1-or-later"
+license = { text = "LGPL-2.1-or-later" }
 authors = [{ name = "simpleidevice contributors" }]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
