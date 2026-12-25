@@ -32,7 +32,6 @@
 
 #include <windows.h>
 #include <shellapi.h>
-#include <fileapi.h>
 #include <shlobj.h>
 
 #define _fopen64(fp, path, mode) {fp = fopen(path, mode); }

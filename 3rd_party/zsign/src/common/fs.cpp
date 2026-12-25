@@ -190,7 +190,8 @@ bool ZFile::AppendFile(const char* szFile, const string& strData)
 bool ZFile::IsFolder(const char* szFolder)
 {
 #ifdef _WIN32
-	return ::PathIsDirectoryA(szFolder);
+	DWORD attr = GetFileAttributesA(szFolder);
+	return (attr != INVALID_FILE_ATTRIBUTES) && (attr & FILE_ATTRIBUTE_DIRECTORY);
 #else
 	struct stat st = { 0 };
 	return 0 == stat(szFolder, &st) && S_ISDIR(st.st_mode);
@@ -298,7 +299,7 @@ bool ZFile::IsFileExists(const char* szFile)
 	}
 
 #ifdef _WIN32
-	return ::PathFileExistsA(szFile);
+	return (GetFileAttributesA(szFile) != INVALID_FILE_ATTRIBUTES);
 #else
 	return (0 == access(szFile, F_OK));
 #endif
