@@ -20,11 +20,10 @@ jobs:
             plat: manylinux_2_28_x86_64
           - os: ubuntu-26.04-arm
             plat: manylinux_2_28_aarch64
-          # macos-26 is Apple Silicon (ARM64). Build for a specific architecture
-          # instead of declaring universal2, which the single-arch binary does
-          # not satisfy.
-          - os: macos-26
-            plat: macosx_11_0_arm64
+          # macos-26-intel is an Intel runner. Pass -arch flags so the build
+          # produces a universal2 (x86_64 + arm64) binary.
+          - os: macos-26-intel
+            plat: macosx_11_0_universal2
           - os: windows-latest
             plat: win_amd64
     steps:
@@ -70,6 +69,13 @@ jobs:
           # OpenSSL headers/libraries.
           echo "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/openssl@3/lib/pkgconfig" >> $GITHUB_ENV
           echo "PATH=/opt/homebrew/opt/openssl@3/bin:/opt/homebrew/bin:$PATH" >> $GITHUB_ENV
+
+      - name: Build universal (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # Intel runner: force a universal2 (x86_64 + arm64) build.
+          echo "CFLAGS=-arch x86_64 -arch arm64" >> $GITHUB_ENV
+          echo "LDFLAGS=-arch x86_64 -arch arm64" >> $GITHUB_ENV
 
       - name: Build libtatsu (Unix)
         if: runner.os != 'Windows'
