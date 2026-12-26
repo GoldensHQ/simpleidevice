@@ -236,6 +236,8 @@ jobs:
           # symbols. Do not fall back to the plain linux_* wheel: PyPI rejects
           # those with "unsupported platform tag".
           auditwheel repair -w dist/ dist/*.whl
+          # Drop the unrepaired linux_* wheel: PyPI rejects that platform tag.
+          rm -f dist/*-linux_*.whl
 
       - name: Repair wheel (macOS, delocate)
         if: runner.os == 'macOS'
