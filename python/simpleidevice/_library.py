@@ -21,6 +21,39 @@ from pathlib import Path
 
 LIBRARY_ENV = "SIMPLEIDEVICE_LIBRARY"
 PLIST_ENV = "SIMPLEIDEVICE_PLIST_LIBRARY"
+CA_BUNDLE_ENV = "SIMPLEIDEVICE_CA_BUNDLE"
+
+
+def _configure_ca_bundle() -> None:
+    """Point libcurl at the wheel's bundled CA roots when none is configured.
+
+    System libcurl builds bake in build-machine paths (MSYS2's UCRT64 prefix,
+    a manylinux container's /etc/pki, ...), so a wheel shipped on another
+    machine cannot rely on them.  The package carries a Mozilla CA bundle at
+    ``etc/ssl/certs/ca-bundle.crt``; libimobiledevice's HTTP client reads the
+    path from this variable and passes it to CURLOPT_CAINFO.
+    """
+    if os.environ.get(CA_BUNDLE_ENV) or os.environ.get("CURL_CA_BUNDLE"):
+        return
+    here = Path(__file__).resolve().parent
+    candidates = [
+        here / "etc" / "ssl" / "certs" / "ca-bundle.crt",
+        here.parent / "etc" / "ssl" / "certs" / "ca-bundle.crt",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        root = Path(meipass)
+        candidates += [
+            root / "simpleidevice" / "etc" / "ssl" / "certs" / "ca-bundle.crt",
+            root / "etc" / "ssl" / "certs" / "ca-bundle.crt",
+        ]
+    for candidate in candidates:
+        if candidate.is_file():
+            os.environ[CA_BUNDLE_ENV] = str(candidate)
+            return
+
+
+_configure_ca_bundle()
 
 
 def _extension() -> str:

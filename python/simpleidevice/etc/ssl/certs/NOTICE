@@ -1,0 +1,5 @@
+ca-bundle.crt is the Mozilla CA root bundle extracted by the certifi project
+(https://github.com/certifi/python-certifi), redistributed under the Mozilla
+Public License 2.0 (https://mozilla.org/MPL/2.0/). It is bundled so the
+wheel's libcurl can verify HTTPS without relying on paths compiled into the
+build machine.

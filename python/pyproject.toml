@@ -28,4 +28,4 @@ where = ["."]
 include = ["simpleidevice*"]
 
 [tool.setuptools.package-data]
-simpleidevice = ["_lib/*", "_lib/**/*"]
+simpleidevice = ["_lib/*", "_lib/**/*", "etc/**/*"]

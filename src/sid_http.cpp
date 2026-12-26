@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -152,6 +153,17 @@ static bool curl_uses_openssl() {
 	       std::strstr(info->ssl_version, "OpenSSL") != nullptr;
 }
 
+static const char* ca_bundle_path() {
+	const char* value = std::getenv("SIMPLEIDEVICE_CA_BUNDLE");
+	if (!value || !*value) value = std::getenv("CURL_CA_BUNDLE");
+	return value;
+}
+
+static void set_ca_bundle(CURL* curl) {
+	const char* path = ca_bundle_path();
+	if (path && *path) curl_easy_setopt(curl, CURLOPT_CAINFO, path);
+}
+
 static size_t write_body(char* data, size_t size, size_t count, void* user) {
 	auto* body = static_cast<std::string*>(user);
 	body->append(data, size * count);
@@ -196,11 +208,12 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	curl_easy_setopt(curl_, CURLOPT_WRITEDATA, out ? &out->body : nullptr);
 	curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, write_header);
 	curl_easy_setopt(curl_, CURLOPT_HEADERDATA, out ? &out->headers : nullptr);
-	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.4.0");
+	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.4.1");
 	/* Let curl negotiate gzip and decompress it transparently. */
 	curl_easy_setopt(curl_, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYHOST, 2L);
+	set_ca_bundle(curl_);
 	if (curl_uses_openssl()) {
 		curl_easy_setopt(curl_, CURLOPT_SSL_CTX_FUNCTION, add_apple_root);
 	}
@@ -250,6 +263,7 @@ WebSocket* WebSocket::connect(const std::string& url, std::string* error) {
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 2L);
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+	set_ca_bundle(curl);
 	if (curl_uses_openssl())
 		curl_easy_setopt(curl, CURLOPT_SSL_CTX_FUNCTION, add_apple_root);
 	CURLcode code = curl_easy_perform(curl);
