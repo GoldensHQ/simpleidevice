@@ -9,6 +9,87 @@ permissions:
   contents: read
 
 jobs:
+  # Linux x86_64 is built inside glibc 2.34 (AlmaLinux 9) so the wheel can be
+  # tagged manylinux_2_34 and ship in GoldenNugget's glibc >= 2.34 x86_64
+  # release. Building on ubuntu-24.04 produces a manylinux_2_39 wheel that
+  # refuses to install or run on Ubuntu 22.04 / Debian 12 / RHEL 9.
+  build-linux-x86_64:
+    name: Build wheel (manylinux_2_34 x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/pypa/manylinux_2_34_x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          yum install -y -q gcc gcc-c++ make autoconf automake libtool \
+            pkgconf-pkg-config git openssl-devel libcurl-devel \
+            python3 python3-pip
+
+      - name: Build dependencies
+        shell: bash
+        run: |
+          # Build the libimobiledevice stack from source into /usr/local so
+          # auditwheel bundles these libraries into the wheel.
+          build_dep() {
+            git clone --depth 1 "$1" "/tmp/$2"
+            cd "/tmp/$2"
+            autoreconf -fi
+            ./configure --prefix=/usr/local --libdir=/usr/local/lib
+            make -j"$(nproc)"
+            make install
+          }
+          build_dep https://github.com/libimobiledevice/libplist.git libplist
+          build_dep https://github.com/libimobiledevice/libimobiledevice-glue.git libimobiledevice-glue
+          build_dep https://github.com/libimobiledevice/libusbmuxd.git libusbmuxd
+          build_dep https://github.com/libimobiledevice/libtatsu.git libtatsu
+          echo /usr/local/lib > /etc/ld.so.conf.d/simpleidevice.conf
+          ldconfig
+          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib" >> "$GITHUB_ENV"
+
+      - name: Build C library
+        shell: bash
+        run: |
+          autoreconf -fi
+          ./configure --prefix=/usr/local --libdir=/usr/local/lib
+          make -j"$(nproc)"
+          make install
+          ldconfig
+
+      - name: Bundle native library
+        working-directory: python
+        shell: bash
+        env:
+          SIMPLEIDEVICE_PREFIX: /usr/local
+        run: python3 bundle_lib.py
+
+      - name: Build and repair Python wheel
+        working-directory: python
+        shell: bash
+        run: |
+          python3 -m pip install --upgrade setuptools wheel build auditwheel
+          python3 setup.py bdist_wheel --plat-name linux_x86_64
+          auditwheel repair -w dist/ dist/*.whl
+          rm -f dist/*-linux_*.whl
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-manylinux_2_34_x86_64
+          path: python/dist/*.whl
+
+      - name: Upload library
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-manylinux_2_34_x86_64
+          path: /usr/local/lib/libimobiledevice*
+
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -16,10 +97,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Ubuntu 24.04 (glibc 2.39) is the newest runner that auditwheel can
-          # still tag as manylinux; PyPI rejects plain linux_* wheels.
-          - os: ubuntu-24.04
-            plat: manylinux_2_39_x86_64
           - os: ubuntu-24.04-arm
             plat: manylinux_2_39_aarch64
           # MacPorts installs only x86_64 libraries on the Intel runner, so a
