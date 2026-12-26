@@ -289,6 +289,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
+          # Put all files directly in dist/. Without this, each artifact gets
+          # its own subfolder and PyPI rejects the files.
+          merge-multiple: true
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
