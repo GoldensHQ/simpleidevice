@@ -28,12 +28,24 @@ jobs:
         shell: bash
         run: |
           yum install -y -q gcc gcc-c++ make autoconf automake libtool \
-            pkgconf-pkg-config git openssl-devel libcurl-devel \
+            pkgconf-pkg-config git openssl-devel \
             python3 python3-pip
 
       - name: Build dependencies
         shell: bash
         run: |
+          # AlmaLinux 9 ships libcurl 7.76, but libimobiledevice requires
+          # >= 7.86. Build a minimal curl (OpenSSL TLS only) into /usr/local so
+          # there is no extra system dependency for auditwheel to drag in.
+          curl -fsSL https://github.com/curl/curl/releases/download/curl-8_14_1/curl-8.14.1.tar.gz -o /tmp/curl.tar.gz
+          tar -xzf /tmp/curl.tar.gz -C /tmp
+          cd /tmp/curl-8.14.1
+          ./configure --prefix=/usr/local --with-openssl --disable-static \
+            --without-zlib --without-libpsl --without-brotli --without-zstd \
+            --without-nghttp2 --without-libidn2 --without-librtmp \
+            --without-libssh2 --without-ldap
+          make -j"$(nproc)"
+          make install
           # Build the libimobiledevice stack from source into /usr/local so
           # auditwheel bundles these libraries into the wheel.
           build_dep() {
