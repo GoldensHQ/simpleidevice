@@ -139,7 +139,11 @@ jobs:
           # universal2 build cannot link them. Build native wheels per arch.
           - os: macos-26-intel
             plat: macosx_11_0_x86_64
-          - os: macos-26
+          # macOS arm64 jobs on the macos-26 label frequently fail runner
+          # acquisition (15-minute queue cancellation under capacity
+          # constraints); macos-15 arm64 is the same toolchain for our
+          # macosx_11_0 target without that wait.
+          - os: macos-15
             plat: macosx_11_0_arm64
           - os: windows-latest
             plat: win_amd64
