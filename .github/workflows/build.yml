@@ -100,22 +100,44 @@ jobs:
       - name: Install MacPorts ports (macOS)
         if: runner.os == 'macOS'
         run: |
-          sudo /opt/local/bin/port install autoconf automake libtool pkgconf openssl@3 curl libplist libusbmuxd libimobiledevice-glue
-          # MacPorts installs to /opt/local, libtatsu goes to /usr/local; the
-          # MacPorts pkgconf does not search /usr/local by default.
-          echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/usr/local/lib/pkgconfig" >> $GITHUB_ENV
+          sudo /opt/local/bin/port install autoconf automake libtool pkgconf
+          # The MacPorts pkgconf does not search /usr/local by default.
+          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> $GITHUB_ENV
           # Target macOS 11 so the wheel tag is macosx_11_0_*, not the runner's
-          # macOS version.
+          # macOS version. Every library is built from source so it honours
+          # this target; MacPorts binaries target macOS 26 and cannot be used.
           echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> $GITHUB_ENV
 
-      - name: Build libtatsu (macOS)
+      - name: Build dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          git clone https://github.com/libimobiledevice/libtatsu.git /tmp/libtatsu
-          cd /tmp/libtatsu
-          autoreconf -fi && ./configure --prefix=/usr/local
+          build_dep() {
+            git clone --depth 1 "$1" "/tmp/$2"
+            cd "/tmp/$2"
+            autoreconf -fi
+            ./configure --prefix=/usr/local
+            make -j$(nproc)
+            sudo make install
+          }
+          # OpenSSL does not read MACOSX_DEPLOYMENT_TARGET; pass the target flag.
+          curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.5.0/openssl-3.5.0.tar.gz -o /tmp/openssl.tar.gz
+          tar -xzf /tmp/openssl.tar.gz -C /tmp
+          cd /tmp/openssl-3.5.0
+          ./Configure --prefix=/usr/local --openssldir=/usr/local/ssl no-tests -mmacosx-version-min=11.0
+          make -j$(nproc)
+          sudo make install_sw
+          curl -fsSL https://github.com/curl/curl/releases/download/curl-8_14_1/curl-8.14.1.tar.gz -o /tmp/curl.tar.gz
+          tar -xzf /tmp/curl.tar.gz -C /tmp
+          cd /tmp/curl-8.14.1
+          ./configure --prefix=/usr/local --with-openssl=/usr/local --disable-static \
+            --without-libpsl --without-brotli --without-zstd --without-nghttp2 \
+            --without-libidn2 --without-librtmp --without-libssh2 --without-ldap
           make -j$(nproc)
           sudo make install
+          build_dep https://github.com/libimobiledevice/libplist.git libplist
+          build_dep https://github.com/libimobiledevice/libimobiledevice-glue.git libimobiledevice-glue
+          build_dep https://github.com/libimobiledevice/libusbmuxd.git libusbmuxd
+          build_dep https://github.com/libimobiledevice/libtatsu.git libtatsu
 
       - name: Build C library (Unix)
         if: runner.os != 'Windows'
