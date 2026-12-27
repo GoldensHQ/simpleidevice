@@ -15,6 +15,10 @@ extern "C" {
 
 #include <simpleidevice/common.h>
 
+/* Forward declaration (device.h cannot be included here: it pulls in
+ * tunnel.h, which itself includes this header). */
+typedef struct sid_device sid_device_t;
+
 /** A classic lockdownd pair record (the plist stored by usbmuxd/iTunes). */
 typedef struct sid_pair_record sid_pair_record_t;
 
@@ -119,6 +123,28 @@ SIMPLEIDEVICE_API sid_error_t sid_rp_pair_network(const char *host,
                                                   void *user,
                                                   int timeout_ms,
                                                   sid_rp_peer_device_t **peer);
+
+/**
+ * Pairs with a device over its lockdown RemotePairing control channel.
+ *
+ * Starts the `com.apple.dt.remotepairingdeviced.lockdown` lockdown service
+ * on @p device and speaks the same RPPairing protocol as
+ * sid_rp_pair_network() over that already-trusted connection: pair-verify,
+ * and SRP pair-setup with the fixed iOS PIN ("000000") when the device does
+ * not know @p pairing yet. Unlike network pairing this is promptless — no
+ * on-device Trust dialog, no PIN to type and no Wi-Fi/Bonjour round-trip —
+ * because lockdownd only lends the service to an already-paired host.
+ *
+ * On pair-setup the pairing keys are recreated and the device altIRK is
+ * stored in @p pairing (persist it with sid_rp_pairing_write()). The device
+ * identity is returned in @p peer (optional) on both the verify and the
+ * setup path.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_rp_pair_lockdown(sid_device_t *device,
+                                                   const char *host_name,
+                                                   sid_rp_pairing_t *pairing,
+                                                   int timeout_ms,
+                                                   sid_rp_peer_device_t **peer);
 
 /** Called with the 6-digit code to show on the host screen. */
 typedef void (*sid_pairable_host_pin_cb_t)(const char *pin, void *user);

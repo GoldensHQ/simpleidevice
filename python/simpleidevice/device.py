@@ -303,6 +303,17 @@ class Device:
     def unpair(self) -> None:
         errors.check(lib().sid_device_unpair(self.handle))
 
+    def rp_pair_lockdown(self, host_name: str, pairing, timeout_ms: int = 30000):
+        """RemotePairing pair-verify/setup over the lockdown channel.
+
+        See :func:`simpleidevice.pairing.pair_lockdown`: promptless, because
+        lockdownd only lends ``remotepairingdeviced.lockdown`` to an
+        already-paired host. Returns the peer device identity.
+        """
+        from .pairing import pair_lockdown
+
+        return pair_lockdown(self, host_name, pairing, timeout_ms)
+
     def start_service(
         self, identifier: str, *, escrow_bag: bool = False
     ) -> tuple[int, bool]:

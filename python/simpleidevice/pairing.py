@@ -272,6 +272,35 @@ def pair_network(
     return _take_peer(peer)
 
 
+def pair_lockdown(
+    device: Any,
+    host_name: str,
+    pairing: RemotePairingPairing,
+    timeout_ms: int = 30000,
+) -> Optional[PeerDevice]:
+    """Pairs with ``device`` over its lockdown RemotePairing channel.
+
+    Promptless by construction: ``com.apple.dt.remotepairingdeviced.lockdown``
+    only lends itself to an already-paired host, so pair-setup needs no
+    on-device consent and no PIN callback. ``device`` is a
+    :class:`simpleidevice.Device` (or a raw device handle). On success the
+    pairing keys/altIRK in ``pairing`` are updated in place — persist it with
+    ``pairing.write(...)``.
+    """
+    handle = getattr(device, "handle", device)
+    peer = c_handle()
+    errors.check(
+        lib().sid_rp_pair_lockdown(
+            handle,
+            host_name.encode("utf-8"),
+            pairing.handle,
+            timeout_ms,
+            ctypes.byref(peer),
+        )
+    )
+    return _take_peer(peer)
+
+
 def pairable_host_accept(
     name: str,
     model: str,
@@ -400,5 +429,6 @@ __all__ = [
     "RemotePairingPairing",
     "auth_tag",
     "pair_network",
+    "pair_lockdown",
     "pairable_host_accept",
 ]

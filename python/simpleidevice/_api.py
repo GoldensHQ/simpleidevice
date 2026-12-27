@@ -734,6 +734,13 @@ def bind() -> None:
         ctypes.c_char_p, c_uint16, ctypes.c_char_p, c_handle,
         RP_PIN_REQUEST_CB, ctypes.c_void_p, c_int, ctypes.POINTER(c_handle),
     ]
+    # Conditional like sid_keyring_*: an older wheel without the lockdown
+    # RemotePairing entry point must not break every other binding.
+    if hasattr(lib, "sid_rp_pair_lockdown"):
+        lib.sid_rp_pair_lockdown.restype = c_error
+        lib.sid_rp_pair_lockdown.argtypes = [
+            c_handle, ctypes.c_char_p, c_handle, c_int, ctypes.POINTER(c_handle),
+        ]
     lib.sid_pairable_host_accept.restype = c_error
     lib.sid_pairable_host_accept.argtypes = [
         ctypes.c_char_p, ctypes.c_char_p, c_uint16, PAIRABLE_HOST_PIN_CB,

@@ -248,6 +248,25 @@ public func pairNetwork(host: String,
     return takePeer(peerPointer)
 }
 
+/// Pairs with a device over its lockdown RemotePairing control channel.
+///
+/// Promptless: `com.apple.dt.remotepairingdeviced.lockdown` only lends itself
+/// to an already-paired host, so pair-setup needs no on-device consent and
+/// no PIN. The pairing file is updated in place; persist it with
+/// `write(to:)`.
+public func pairLockdown(device: Device,
+                         hostName: String,
+                         pairing: RemotePairingPairing,
+                         timeoutMs: Int = 30000) throws -> RemotePairingPeerDevice? {
+    var peerPointer: UnsafeMutablePointer<sid_rp_peer_device_t>? = nil
+    try sidCheck(sid_rp_pair_lockdown(try device.rawHandle,
+                                      hostName,
+                                      try pairing.rawHandle,
+                                      Int32(timeoutMs),
+                                      &peerPointer))
+    return takePeer(peerPointer)
+}
+
 /// Bonjour details reported once a pairable host is listening.
 public struct PairableHostReady: Sendable, Equatable {
     /// Stable pairing identifier; also the mDNS service instance name.

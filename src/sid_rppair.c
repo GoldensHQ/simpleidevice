@@ -1081,7 +1081,39 @@ static sid_rp_peer_device_t *peer_from_tlv(tlv_list_t *tlv)
 
 /* ---- host-initiated pair-verify ---------------------------------------- */
 
-static sid_error_t rp_attempt_pair_verify(rp_channel_t *channel)
+/* Builds a peer record from the handshake's peerDeviceInfo, best effort:
+ * missing fields stay empty strings rather than failing the pairing. */
+static sid_rp_peer_device_t *peer_from_handshake_json(const sid_json_t *handshake_reply)
+{
+	const sid_json_t *info = handshake_reply
+		? sid_json_object_get(handshake_reply, "peerDeviceInfo") : NULL;
+	sid_rp_peer_device_t *peer;
+	const char *value;
+
+	if (!info) {
+		return NULL;
+	}
+	peer = (sid_rp_peer_device_t *)calloc(1, sizeof(*peer));
+	if (!peer) {
+		return NULL;
+	}
+	value = sid_json_get_string(sid_json_object_get(info, "name"));
+	peer->name = strdup(value ? value : "");
+	value = sid_json_get_string(sid_json_object_get(info, "model"));
+	peer->model = strdup(value ? value : "");
+	value = sid_json_get_string(sid_json_object_get(info, "udid"));
+	peer->udid = strdup(value ? value : "");
+	value = sid_json_get_string(sid_json_object_get(info, "identifier"));
+	peer->account_id = strdup(value ? value : "");
+	if (!peer->name || !peer->model || !peer->udid || !peer->account_id) {
+		sid_rp_peer_device_free(peer);
+		return NULL;
+	}
+	return peer;
+}
+
+static sid_error_t rp_attempt_pair_verify(rp_channel_t *channel,
+                                          sid_rp_peer_device_t **peer_out)
 {
 	sid_json_t *top = sid_json_new_object();
 	sid_json_t *request = sid_json_new_object();
@@ -1117,6 +1149,8 @@ static sid_error_t rp_attempt_pair_verify(rp_channel_t *channel)
 		const char *err = resp_zero ? sid_json_get_string(sid_json_object_get(resp_zero, "error")) : NULL;
 		result = sid_fail(SID_E_PROTOCOL, "RPPairing handshake rejected%s%s",
 		                  err ? ": " : "", err ? err : "");
+	} else if (peer_out) {
+		*peer_out = peer_from_handshake_json(handshake_reply);
 	}
 	sid_json_free(payload);
 	return result;
@@ -1275,6 +1309,7 @@ static sid_error_t rp_client_pair_setup(rp_channel_t *channel,
                                         sid_rp_pairing_t *pairing,
                                         sid_rp_pin_request_cb_t pin_callback,
                                         void *user,
+                                        const char *pinless_pin,
                                         sid_rp_peer_device_t **peer_out)
 {
 	byte_buf_t tlv;
@@ -1386,6 +1421,11 @@ static sid_error_t rp_client_pair_setup(rp_channel_t *channel,
 	memcpy(b_pub, pub_field->value.data, b_pub_len);
 	tlv_list_free(&parsed);
 
+	if (pin[0] == '\0' && pinless_pin) {
+		/* Promptless transport (lockdown): the device accepts the fixed
+		 * iOS pair-setup PIN instead of asking the user to type one. */
+		snprintf(pin, sizeof(pin), "%s", pinless_pin);
+	}
 	if (pin[0] == '\0') {
 		if (!pin_callback) {
 			free(b_pub);
@@ -1636,6 +1676,42 @@ static sid_error_t rp_client_pair_setup(rp_channel_t *channel,
 	return SID_E_SUCCESS;
 }
 
+/* Host-initiated pairing over an already-connected RPPairing channel:
+ * pair-verify first, SRP pair-setup when the device does not know this host.
+ * @p pinless_pin, when set, is the fixed PIN used (promptless transports such
+ * as lockdown) instead of asking @p pin_callback for one. */
+static sid_error_t rp_pair_on_channel(rp_channel_t *channel,
+                                      const char *host_name,
+                                      sid_rp_pairing_t *pairing,
+                                      sid_rp_pin_request_cb_t pin_callback,
+                                      void *user,
+                                      const char *pinless_pin,
+                                      sid_rp_peer_device_t **peer)
+{
+	sid_rp_peer_device_t *handshake_peer = NULL;
+	sid_error_t result;
+
+	result = rp_attempt_pair_verify(channel, &handshake_peer);
+	if (result == SID_E_SUCCESS) {
+		result = rp_validate_pairing(channel, pairing);
+	}
+	if (result == SID_E_SUCCESS) {
+		if (peer) {
+			*peer = handshake_peer;
+		} else {
+			sid_rp_peer_device_free(handshake_peer);
+		}
+		return SID_E_SUCCESS;
+	}
+	if (result == SID_E_PAIRING_REQUIRED) {
+		sid_rp_peer_device_free(handshake_peer);
+		return rp_client_pair_setup(channel, host_name, pairing,
+		                            pin_callback, user, pinless_pin, peer);
+	}
+	sid_rp_peer_device_free(handshake_peer);
+	return result;
+}
+
 sid_error_t sid_rp_pair_network(const char *host,
                                 uint16_t port,
                                 const char *host_name,
@@ -1663,20 +1739,128 @@ sid_error_t sid_rp_pair_network(const char *host,
 	channel.stream = stream;
 	channel.origin = "host";
 
-	result = rp_attempt_pair_verify(&channel);
-	if (result == SID_E_SUCCESS) {
-		result = rp_validate_pairing(&channel, pairing);
+	result = rp_pair_on_channel(&channel, host_name, pairing,
+	                            pin_callback, user, NULL, peer);
+	sid_stream_close(stream);
+	return result;
+}
+
+/* ---- lockdown RemotePairing --------------------------------------------- */
+
+#define SID_RP_LOCKDOWN_SERVICE "com.apple.dt.remotepairingdeviced.lockdown"
+
+struct rp_lockdown_stream {
+	sid_stream_t stream;
+	idevice_connection_t connection;
+	unsigned int timeout_ms;
+};
+
+static int rp_lockdown_read(sid_stream_t *stream, void *buffer, size_t length)
+{
+	struct rp_lockdown_stream *lk = (struct rp_lockdown_stream *)stream->context;
+	uint32_t received = 0;
+
+	if (idevice_connection_receive_timeout(lk->connection, buffer,
+	                                       (uint32_t)length, &received,
+	                                       lk->timeout_ms) != IDEVICE_E_SUCCESS
+	    || received == 0) {
+		return -1;
 	}
-	if (result == SID_E_PAIRING_REQUIRED) {
-		result = rp_client_pair_setup(&channel, host_name, pairing,
-		                              pin_callback, user, peer);
+	return (int)received;
+}
+
+static int rp_lockdown_write(sid_stream_t *stream, const void *buffer, size_t length)
+{
+	struct rp_lockdown_stream *lk = (struct rp_lockdown_stream *)stream->context;
+	const uint8_t *data = (const uint8_t *)buffer;
+	size_t done = 0;
+
+	while (done < length) {
+		uint32_t sent = 0;
+		if (idevice_connection_send(lk->connection, data + done,
+		                            (uint32_t)(length - done), &sent) != IDEVICE_E_SUCCESS
+		    || sent == 0) {
+			return -1;
+		}
+		done += sent;
 	}
+	return 0;
+}
+
+static void rp_lockdown_destroy(sid_stream_t *stream)
+{
+	struct rp_lockdown_stream *lk = (struct rp_lockdown_stream *)stream->context;
+
+	if (lk && lk->connection) {
+		idevice_disconnect(lk->connection);
+	}
+	free(stream);
+}
+
+sid_error_t sid_rp_pair_lockdown(sid_device_t *device,
+                                 const char *host_name,
+                                 sid_rp_pairing_t *pairing,
+                                 int timeout_ms,
+                                 sid_rp_peer_device_t **peer)
+{
+	lockdownd_service_descriptor_t service = NULL;
+	idevice_connection_t connection = NULL;
+	struct rp_lockdown_stream *lk = NULL;
+	rp_channel_t channel;
+	sid_error_t result;
+
+	if (peer) {
+		*peer = NULL;
+	}
+	if (!device || !host_name || !pairing) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_rp_pair_lockdown: invalid argument");
+	}
+	if (device->rsd) {
+		return sid_fail(SID_E_NOT_SUPPORTED,
+		                "lockdown RemotePairing is not available over RSD; "
+		                "pair over the network with sid_rp_pair_network instead");
+	}
+	result = sid_device_take_service(device, SID_RP_LOCKDOWN_SERVICE, 0, &service);
 	if (result != SID_E_SUCCESS) {
-		sid_stream_close(stream);
 		return result;
 	}
-	sid_stream_close(stream);
-	return SID_E_SUCCESS;
+	if (idevice_connect(device->native, service->port, &connection) != IDEVICE_E_SUCCESS) {
+		lockdownd_service_descriptor_free(service);
+		return sid_fail(SID_E_CONNECTION,
+		                "could not connect to %s on port %u",
+		                SID_RP_LOCKDOWN_SERVICE, (unsigned)service->port);
+	}
+	if (service->ssl_enabled == 1
+	    && idevice_connection_enable_ssl(connection) != IDEVICE_E_SUCCESS) {
+		idevice_disconnect(connection);
+		lockdownd_service_descriptor_free(service);
+		return sid_fail(SID_E_CONNECTION,
+		                "could not enable SSL for %s", SID_RP_LOCKDOWN_SERVICE);
+	}
+	lockdownd_service_descriptor_free(service);
+
+	lk = (struct rp_lockdown_stream *)calloc(1, sizeof(*lk));
+	if (!lk) {
+		idevice_disconnect(connection);
+		return sid_fail(SID_E_NO_MEMORY, "lockdown stream allocation failed");
+	}
+	lk->connection = connection;
+	lk->timeout_ms = (unsigned int)(timeout_ms > 0 ? timeout_ms : 30000);
+	lk->stream.read = rp_lockdown_read;
+	lk->stream.write = rp_lockdown_write;
+	lk->stream.destroy = rp_lockdown_destroy;
+	lk->stream.context = lk;
+
+	memset(&channel, 0, sizeof(channel));
+	channel.stream = &lk->stream;
+	channel.origin = "host";
+
+	/* Over the already-trusted lockdown link the device accepts the fixed
+	 * iOS pair-setup PIN, so no pin callback (and no user) is involved. */
+	result = rp_pair_on_channel(&channel, host_name, pairing,
+	                            NULL, NULL, "000000", peer);
+	sid_stream_close(&lk->stream);
+	return result;
 }
 
 /* ---- SipHash-2-4 auth tag ---------------------------------------------- */
