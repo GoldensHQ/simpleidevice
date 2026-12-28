@@ -31,6 +31,8 @@ struct sid_instproxy {
 struct instproxy_log_bridge {
 	sid_log_cb_t log;
 	void *user;
+	int had_error;
+	char error_text[1024];
 };
 
 static void instproxy_status_bridge(plist_t command, plist_t status, void *user_data)
@@ -43,18 +45,24 @@ static void instproxy_status_bridge(plist_t command, plist_t status, void *user_
 	int percent = -1;
 
 	(void)command;
-	if (!status || !bridge || !bridge->log) {
+	if (!status || !bridge) {
 		return;
 	}
 
-	instproxy_status_get_name(status, &name);
-	instproxy_status_get_percent_complete(status, &percent);
 	instproxy_command_get_name(command, &command_name);
 
-	if (instproxy_status_get_error(status, &name, &description, &code) == INSTPROXY_E_SUCCESS && description) {
-		bridge->log(0, description, bridge->user);
-	} else {
+	if (instproxy_status_get_error(status, &name, &description, &code) != INSTPROXY_E_SUCCESS) {
+		bridge->had_error = 1;
+		snprintf(bridge->error_text, sizeof(bridge->error_text), "%s (Error=%s, ErrorDetail=0x%llx)",
+		         description ? description : (name ? name : "installation failed"),
+		         name ? name : "unknown", (unsigned long long)code);
+		if (bridge->log) {
+			bridge->log(0, bridge->error_text, bridge->user);
+		}
+	} else if (bridge->log) {
 		char line[512];
+		instproxy_status_get_name(status, &name);
+		instproxy_status_get_percent_complete(status, &percent);
 		if (percent >= 0) {
 			snprintf(line, sizeof(line), "%s: %s %d%%",
 			         command_name ? command_name : "status",
@@ -178,6 +186,8 @@ static sid_error_t instproxy_package(instproxy_client_t client,
 
 	bridge.log = log;
 	bridge.user = user;
+	bridge.had_error = 0;
+	bridge.error_text[0] = '\0';
 
 	if (upgrade) {
 		error = instproxy_upgrade(client, package_path, NULL, instproxy_status_bridge, &bridge);
@@ -186,9 +196,14 @@ static sid_error_t instproxy_package(instproxy_client_t client,
 	}
 	if (error != INSTPROXY_E_SUCCESS) {
 		return sid_fail(sid_map_instproxy_error(error),
-		                "could not %s %s: %s (%d)",
+		                "could not %s %s: %s (%d)%s%s",
 		                upgrade ? "upgrade" : "install", package_path,
-		                sid_instproxy_strerror(error), (int)error);
+		                sid_instproxy_strerror(error), (int)error,
+		                bridge.had_error ? ": " : "", bridge.had_error ? bridge.error_text : "");
+	}
+	if (bridge.had_error) {
+		return sid_fail(SID_E_PROTOCOL, "could not %s %s: %s",
+		                upgrade ? "upgrade" : "install", package_path, bridge.error_text);
 	}
 	return SID_E_SUCCESS;
 }
@@ -218,11 +233,17 @@ sid_error_t sid_instproxy_install_with_options(sid_instproxy_t *proxy,
 	}
 	bridge.log = log;
 	bridge.user = user;
+	bridge.had_error = 0;
+	bridge.error_text[0] = '\0';
 	error = instproxy_install(proxy->client, package_path, options, instproxy_status_bridge, &bridge);
 	if (error != INSTPROXY_E_SUCCESS) {
 		return sid_fail(sid_map_instproxy_error(error),
-		                "could not install %s: %s (%d)", package_path,
-		                sid_instproxy_strerror(error), (int)error);
+		                "could not install %s: %s (%d)%s%s", package_path,
+		                sid_instproxy_strerror(error), (int)error,
+		                bridge.had_error ? ": " : "", bridge.had_error ? bridge.error_text : "");
+	}
+	if (bridge.had_error) {
+		return sid_fail(SID_E_PROTOCOL, "could not install %s: %s", package_path, bridge.error_text);
 	}
 	return SID_E_SUCCESS;
 }
@@ -252,11 +273,17 @@ sid_error_t sid_instproxy_uninstall(sid_instproxy_t *proxy,
 
 	bridge.log = log;
 	bridge.user = user;
+	bridge.had_error = 0;
+	bridge.error_text[0] = '\0';
 	error = instproxy_uninstall(proxy->client, bundle_id, NULL, instproxy_status_bridge, &bridge);
 	if (error != INSTPROXY_E_SUCCESS) {
 		return sid_fail(sid_map_instproxy_error(error),
-		                "could not uninstall %s: %s (%d)",
-		                bundle_id, sid_instproxy_strerror(error), (int)error);
+		                "could not uninstall %s: %s (%d)%s%s",
+		                bundle_id, sid_instproxy_strerror(error), (int)error,
+		                bridge.had_error ? ": " : "", bridge.had_error ? bridge.error_text : "");
+	}
+	if (bridge.had_error) {
+		return sid_fail(SID_E_PROTOCOL, "could not uninstall %s: %s", bundle_id, bridge.error_text);
 	}
 	return SID_E_SUCCESS;
 }
@@ -700,14 +727,20 @@ static sid_error_t sid_install_package(sid_instproxy_t *proxy,
 
 	bridge.log = log;
 	bridge.user = user;
+	bridge.had_error = 0;
+	bridge.error_text[0] = '\0';
 	error = upgrade
 	          ? instproxy_upgrade(proxy->client, remote, options, instproxy_status_bridge, &bridge)
 	          : instproxy_install(proxy->client, remote, options, instproxy_status_bridge, &bridge);
 	if (error != INSTPROXY_E_SUCCESS) {
 		result = sid_fail(sid_map_instproxy_error(error),
-		                  "could not %s %s: %s (%d)",
+		                  "could not %s %s: %s (%d)%s%s",
 		                  upgrade ? "upgrade" : "install", package_path,
-		                  sid_instproxy_strerror(error), (int)error);
+		                  sid_instproxy_strerror(error), (int)error,
+		                  bridge.had_error ? ": " : "", bridge.had_error ? bridge.error_text : "");
+	} else if (bridge.had_error) {
+		result = sid_fail(SID_E_PROTOCOL, "could not %s %s: %s",
+		                  upgrade ? "upgrade" : "install", package_path, bridge.error_text);
 	}
 
 done:

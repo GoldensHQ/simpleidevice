@@ -11,8 +11,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #ifdef _WIN32
 #include <winsock2.h>
 #else
@@ -24,6 +28,37 @@ extern "C" {
 }
 
 namespace sid {
+
+static bool verbose_enabled() {
+	const char* value = std::getenv("XBUILD_VERBOSE");
+	if (!value || !*value) return true;
+	return std::strcmp(value, "0") != 0 && std::strcmp(value, "false") != 0 &&
+	       std::strcmp(value, "no") != 0 && std::strcmp(value, "off") != 0;
+}
+
+void verbose_log(const char* format, ...) {
+	if (!verbose_enabled()) return;
+	const auto now = std::chrono::system_clock::now();
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+	                    now.time_since_epoch()) % 1000;
+	const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+	std::tm tm_now{};
+#ifdef _WIN32
+	localtime_s(&tm_now, &tt);
+#else
+	localtime_r(&tt, &tm_now);
+#endif
+	char ts[32];
+	std::snprintf(ts, sizeof(ts), "%02d:%02d:%02d.%03d",
+	              tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec, static_cast<int>(ms.count()));
+	char message[2048];
+	va_list args;
+	va_start(args, format);
+	std::vsnprintf(message, sizeof(message), format, args);
+	va_end(args);
+	std::fprintf(stderr, "[%s] %s\n", ts, message);
+	std::fflush(stderr);
+}
 
 bool curl_error(CURLcode code, const char* what, std::string* error) {
 	if (code == CURLE_OK) return true;
@@ -236,16 +271,25 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	char error_buffer[CURL_ERROR_SIZE] = {0};
 	curl_easy_setopt(curl_, CURLOPT_ERRORBUFFER, error_buffer);
 
+	const auto started = std::chrono::steady_clock::now();
+	verbose_log("HTTP --> %s %s (timeout=%lds, body=%zuB)", method.c_str(), url.c_str(),
+	            timeout_, body.size());
 	CURLcode code = curl_easy_perform(curl_);
 	if (list) curl_slist_free_all(list);
+	const double elapsed = std::chrono::duration<double>(
+	    std::chrono::steady_clock::now() - started).count();
 	if (code != CURLE_OK) {
 		std::string detail = error_buffer[0] ? error_buffer : curl_easy_strerror(code);
+		verbose_log("HTTP <-- FAIL %s %s in %.2fs: %s", method.c_str(), url.c_str(),
+		            elapsed, detail.c_str());
 		if (error) *error = std::string("HTTP request to ") + url + " failed: " + detail;
 		return false;
 	}
 	if (out) {
 		curl_easy_getinfo(curl_, CURLINFO_RESPONSE_CODE, &out->status);
 	}
+	verbose_log("HTTP <-- %ld %s in %.2fs (%zuB)", out ? out->status : 0L, url.c_str(),
+	            elapsed, out ? out->body.size() : 0);
 	return true;
 }
 
@@ -255,6 +299,8 @@ WebSocket::~WebSocket() {
 
 WebSocket* WebSocket::connect(const std::string& url, std::string* error) {
 #if LIBCURL_VERSION_NUM >= 0x075600 /* 7.86.0 */
+	const auto started = std::chrono::steady_clock::now();
+	verbose_log("WS --> connect %s (timeout=30s)", url.c_str());
 	CURL* curl = curl_easy_init();
 	if (!curl) {
 		if (error) *error = "curl init failed";
@@ -269,10 +315,13 @@ WebSocket* WebSocket::connect(const std::string& url, std::string* error) {
 	CURLcode code = curl_easy_perform(curl);
 	if (code != CURLE_OK) {
 		std::string message = curl_easy_strerror(code);
+		verbose_log("WS <-- connect FAIL %s: %s", url.c_str(), message.c_str());
 		curl_easy_cleanup(curl);
 		if (error) *error = "WebSocket upgrade failed: " + message;
 		return nullptr;
 	}
+	verbose_log("WS <-- connected %s in %.2fs", url.c_str(), std::chrono::duration<double>(
+	    std::chrono::steady_clock::now() - started).count());
 	return new WebSocket(curl);
 #else
 	(void)url;
@@ -283,9 +332,12 @@ WebSocket* WebSocket::connect(const std::string& url, std::string* error) {
 
 bool WebSocket::send_text(const std::string& text, std::string* error) {
 #if LIBCURL_VERSION_NUM >= 0x075600
+	verbose_log("WS --> send_text (%zu bytes)", text.size());
 	size_t sent = 0;
 	CURLcode code = curl_ws_send(curl_, text.data(), text.size(), &sent, 0, CURLWS_TEXT);
-	return curl_error(code, "WebSocket send", error) && sent == text.size();
+	const bool ok = curl_error(code, "WebSocket send", error) && sent == text.size();
+	if (!ok) verbose_log("WS <-- send_text FAIL (sent=%zu, code=%d)", sent, static_cast<int>(code));
+	return ok;
 #else
 	(void)text;
 	return curl_error(CURLE_UNSUPPORTED_PROTOCOL, "WebSocket unavailable", error);
@@ -296,10 +348,14 @@ bool WebSocket::recv_text(std::string* text, bool* closed, std::string* error) {
 #if LIBCURL_VERSION_NUM >= 0x075600
 	text->clear();
 	if (closed) *closed = false;
+	const auto started = std::chrono::steady_clock::now();
+	verbose_log("WS <-- waiting for message (select timeout=30s)...");
 	while (true) {
 		curl_socket_t socket;
 		CURLcode code = curl_easy_getinfo(curl_, CURLINFO_ACTIVESOCKET, &socket);
 		if (code != CURLE_OK || socket == CURL_SOCKET_BAD) {
+			verbose_log("WS <-- get ACTIVESOCKET failed in %.2fs", std::chrono::duration<double>(
+			    std::chrono::steady_clock::now() - started).count());
 			return curl_error(code, "WebSocket socket", error);
 		}
 		fd_set readfds;
@@ -310,10 +366,14 @@ bool WebSocket::recv_text(std::string* text, bool* closed, std::string* error) {
 		timeout.tv_usec = 0;
 		int ready = select(static_cast<int>(socket + 1), &readfds, nullptr, nullptr, &timeout);
 		if (ready == 0) {
+			verbose_log("WS <-- select timed out after %.2fs", std::chrono::duration<double>(
+			    std::chrono::steady_clock::now() - started).count());
 			if (error) *error = "WebSocket receive timed out";
 			return false;
 		}
 		if (ready < 0) {
+			verbose_log("WS <-- select failed in %.2fs", std::chrono::duration<double>(
+			    std::chrono::steady_clock::now() - started).count());
 			if (error) *error = "WebSocket select failed";
 			return false;
 		}
@@ -323,7 +383,11 @@ bool WebSocket::recv_text(std::string* text, bool* closed, std::string* error) {
 		const struct curl_ws_frame* meta = nullptr;
 		code = curl_ws_recv(curl_, buffer, sizeof(buffer), &received, &meta);
 		if (code == CURLE_AGAIN) continue;
-		if (code != CURLE_OK) return curl_error(code, "WebSocket receive", error);
+		if (code != CURLE_OK) {
+			verbose_log("WS <-- curl_ws_recv error after %.2fs: %s", std::chrono::duration<double>(
+			    std::chrono::steady_clock::now() - started).count(), curl_easy_strerror(code));
+			return curl_error(code, "WebSocket receive", error);
+		}
 		if (!meta) {
 			if (error) *error = "WebSocket received a frame without metadata";
 			return false;
@@ -333,12 +397,19 @@ bool WebSocket::recv_text(std::string* text, bool* closed, std::string* error) {
 			continue;
 		}
 		if (meta->flags & CURLWS_CLOSE) {
+			verbose_log("WS <-- CLOSE frame after %.2fs", std::chrono::duration<double>(
+			    std::chrono::steady_clock::now() - started).count());
 			if (closed) *closed = true;
 			return true;
 		}
 		if (meta->flags & CURLWS_TEXT) {
 			text->append(buffer, received);
-			if (meta->bytesleft == 0) return true;
+			if (meta->bytesleft == 0) {
+				verbose_log("WS <-- got text frame (%zu bytes) in %.2fs", text->size(),
+				            std::chrono::duration<double>(
+				                std::chrono::steady_clock::now() - started).count());
+				return true;
+			}
 			continue;
 		}
 		/* Ignore binary/control frames and keep waiting for a text message. */

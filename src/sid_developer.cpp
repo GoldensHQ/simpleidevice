@@ -130,6 +130,7 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 		return false;
 	}
 	*response_out = nullptr;
+	sid::verbose_log("dev-portal: %s start (team=%s)", action, team_id && *team_id ? team_id : "-");
 
 	plist_dict_set_item(body, "clientId", plist_new_string(DEV_CLIENT_ID));
 	plist_dict_set_item(body, "protocolVersion", plist_new_string(DEV_PROTOCOL));
@@ -149,21 +150,26 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	headers.emplace_back("Accept", "text/x-xml-plist");
 	headers.emplace_back("Accept-Language", "en-us");
 	headers.emplace_back("Connection", "close");
-	/* Claim the same Mac identity that the Xcode token was issued for. */
-	(void)client_info;
-	(void)user_agent;
-	headers.emplace_back("User-Agent", SID_XCODE_TOKEN_USER_AGENT);
+	/* Match the GrandSlam client identity and headers that obtained the Xcode
+	 * token (isideload GrandSlam::base_headers + DeveloperSession::get_headers). */
+	headers.emplace_back("X-Mme-Client-Info",
+	                     client_info && *client_info ? client_info : SID_XCODE_TOKEN_CLIENT_INFO);
+	headers.emplace_back("User-Agent",
+	                     user_agent && *user_agent ? user_agent : "akd/1.0");
+	headers.emplace_back("X-Apple-Client-App-Name", "Xcode");
+	headers.emplace_back("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode");
 	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
 	headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
+	headers.emplace_back("X-Apple-I-SRL-NO", "C02000000000");
 	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
 	headers.emplace_back("X-Apple-GS-Token", dev->token);
-	headers.emplace_back("X-Mme-Client-Info", SID_XCODE_TOKEN_CLIENT_INFO);
 	free(client_info);
 	free(user_agent);
 
 	plist_t anisette_headers = nullptr;
 	sid_error_t ae = sid_anisette_get_headers(dev->anisette, &anisette_headers);
 	if (ae != SID_E_SUCCESS) {
+		sid::verbose_log("dev-portal: %s failed to get anisette headers", action);
 		if (error) *error = "could not obtain anisette headers";
 		return false;
 	}
@@ -190,10 +196,14 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 		for (const auto &header : headers)
 			fprintf(stderr, "  %s: %s\n", header.first.c_str(), header.second.c_str());
 	}
-	if (!http.request("POST", url, headers, plist_to_string(body), &response, error))
+	if (!http.request("POST", url, headers, plist_to_string(body), &response, error)) {
+		sid::verbose_log("dev-portal: %s HTTP request failed: %s", action,
+		                 error && !error->empty() ? error->c_str() : "unknown");
 		return false;
+	}
 	if (http_debug) fprintf(stderr, "  response %d: %s\n", response.status, response.body.c_str());
 	if (response.status < 200 || response.status >= 300) {
+		sid::verbose_log("dev-portal: %s HTTP %ld", action, response.status);
 		if (error) *error = "developer portal returned HTTP " + std::to_string(response.status);
 		return false;
 	}
@@ -201,6 +211,7 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	if (!root) return false;
 
 	int64_t result_code = plist_integer(root, "resultCode", 0);
+	sid::verbose_log("dev-portal: %s done resultCode=%lld", action, static_cast<long long>(result_code));
 	if (result_code_out) *result_code_out = result_code;
 	/* Some responses nest resultCode inside; check top-level only. */
 	if (result_code != 0) {
@@ -311,6 +322,7 @@ extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
 
 static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std::string *error)
 {
+	sid::verbose_log("dev-portal: generating RSA-2048 key + CSR...");
 	RSA *rsa = RSA_new();
 	BIGNUM *e = BN_new();
 	BN_set_word(e, RSA_F4);
@@ -319,6 +331,7 @@ static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std
 		BN_free(e); RSA_free(rsa);
 		return false;
 	}
+	sid::verbose_log("dev-portal: RSA key generated");
 	EVP_PKEY *pkey = EVP_PKEY_new();
 	EVP_PKEY_assign_RSA(pkey, rsa);
 

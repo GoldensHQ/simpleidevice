@@ -348,34 +348,37 @@ static instproxy_error_t instproxy_receive_status_loop(instproxy_client_t client
 
 		/* parse status response */
 		if (node) {
-			/* check status for possible error to allow reporting it and aborting it gracefully */
-			res = instproxy_status_get_error(node, &error_name, &error_description, &error_code);
-			if (res != INSTPROXY_E_SUCCESS) {
-				debug_info("command: %s, error %d, code 0x%08"PRIx64", name: %s, description: \"%s\"", command_name, res, error_code, error_name, error_description ? error_description: "N/A");
+		/* check status for possible error to allow reporting it and aborting it gracefully */
+		{
+			instproxy_error_t error_res = instproxy_status_get_error(node, &error_name, &error_description, &error_code);
+			if (error_res != INSTPROXY_E_SUCCESS) {
+				debug_info("command: %s, error %d, code 0x%08"PRIx64", name: %s, description: \"%s\"", command_name, error_res, error_code, error_name, error_description ? error_description: "N/A");
+				res = error_res;
 				complete = 1;
 			}
+		}
 
-			if (error_name) {
-				free(error_name);
-				error_name = NULL;
+		if (error_name) {
+			free(error_name);
+			error_name = NULL;
+		}
+
+		if (error_description) {
+			free(error_description);
+			error_description = NULL;
+		}
+
+		/* check status from response */
+		instproxy_status_get_name(node, &status_name);
+		if (!status_name) {
+			debug_info("ignoring message without Status key:");
+			debug_plist(node);
+		} else {
+			if (!strcmp(status_name, "Complete")) {
+				complete = 1;
+			} else if (!complete) {
+				res = INSTPROXY_E_OP_IN_PROGRESS;
 			}
-
-			if (error_description) {
-				free(error_description);
-				error_description = NULL;
-			}
-
-			/* check status from response */
-			instproxy_status_get_name(node, &status_name);
-			if (!status_name) {
-				debug_info("ignoring message without Status key:");
-				debug_plist(node);
-			} else {
-				if (!strcmp(status_name, "Complete")) {
-					complete = 1;
-				} else {
-					res = INSTPROXY_E_OP_IN_PROGRESS;
-				}
 #ifndef STRIP_DEBUG_CODE
 				percent_complete = -1;
 				instproxy_status_get_percent_complete(node, &percent_complete);
@@ -664,7 +667,7 @@ instproxy_error_t instproxy_install(instproxy_client_t client, const char *pkg_p
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "PackagePath", plist_new_string(pkg_path));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 
@@ -681,7 +684,7 @@ instproxy_error_t instproxy_upgrade(instproxy_client_t client, const char *pkg_p
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "PackagePath", plist_new_string(pkg_path));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 
@@ -698,7 +701,7 @@ instproxy_error_t instproxy_uninstall(instproxy_client_t client, const char *app
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "ApplicationIdentifier", plist_new_string(appid));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 
@@ -731,7 +734,7 @@ instproxy_error_t instproxy_archive(instproxy_client_t client, const char *appid
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "ApplicationIdentifier", plist_new_string(appid));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 
@@ -748,7 +751,7 @@ instproxy_error_t instproxy_restore(instproxy_client_t client, const char *appid
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "ApplicationIdentifier", plist_new_string(appid));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 
@@ -765,7 +768,7 @@ instproxy_error_t instproxy_remove_archive(instproxy_client_t client, const char
 		plist_dict_set_item(command, "ClientOptions", plist_copy(client_options));
 	plist_dict_set_item(command, "ApplicationIdentifier", plist_new_string(appid));
 
-	res = instproxy_perform_command(client, command, status_cb == NULL ? INSTPROXY_COMMAND_TYPE_SYNC : INSTPROXY_COMMAND_TYPE_ASYNC, status_cb, user_data);
+	res = instproxy_perform_command(client, command, INSTPROXY_COMMAND_TYPE_SYNC, status_cb, user_data);
 
 	plist_free(command);
 

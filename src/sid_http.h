@@ -15,6 +15,8 @@
 
 namespace sid {
 
+void verbose_log(const char* format, ...);
+
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
 struct HttpResponse {

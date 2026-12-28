@@ -59,6 +59,7 @@ using sid::HttpClient;
 using sid::HttpResponse;
 using sid::Json;
 using sid::WebSocket;
+using sid::verbose_log;
 
 #define SID_GSA_PATH_BAG "/grandslam/GsService2/lookup"
 #define SID_GSA_PATH_SMS_VERIFY "/auth/verify/phone"
@@ -295,14 +296,18 @@ public:
 			HttpResponse response;
 			std::string host_error;
 			std::string url = "https://" + host + SID_GSA_PATH_BAG;
+			verbose_log("url-bag: fetching %s (timeout=15s)", url.c_str());
 			if (!bag_http.request("GET", url, base_headers(false), "", &response, &host_error)) {
+				verbose_log("url-bag: %s failed: %s", host.c_str(), host_error.c_str());
 				last_error = host + ": " + host_error;
 				continue;
 			}
 			if (response.status < 200 || response.status >= 300) {
+				verbose_log("url-bag: %s returned HTTP %ld", host.c_str(), response.status);
 				last_error = host + ": URL bag returned HTTP " + std::to_string(response.status);
 				continue;
 			}
+			verbose_log("url-bag: ok from %s", host.c_str());
 			root_ = plist_from_string(response.body, error);
 			if (!root_) return false;
 			plist_t urls = plist_dict_item(root_, "urls");
@@ -363,11 +368,14 @@ public:
 				for (const auto& header : headers)
 					fprintf(stderr, "  %s: %s\n", header.first.c_str(), header.second.c_str());
 			}
+			verbose_log("gs POST %s (attempt %d/%d)", endpoint.c_str(), attempt + 1, retries + 1);
 			if (!http_.request("POST", endpoint, headers, plist_to_string(body),
 			                  &http_response, error)) {
 				/* Apple sometimes drops the connection (empty reply); retry. */
 				if (attempt < retries) {
 					unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+					verbose_log("gs POST failed (%s); sleeping %us before retry",
+					            error && !error->empty() ? error->c_str() : "network error", seconds);
 #ifdef _WIN32
 					Sleep(seconds * 1000);
 #else
@@ -375,10 +383,13 @@ public:
 #endif
 					continue;
 				}
+				verbose_log("gs POST failed permanently: %s",
+				            error && !error->empty() ? error->c_str() : "network error");
 				return false;
 			}
 			if (http_response.body.empty() && attempt < retries) {
 				unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+				verbose_log("gs empty reply; sleeping %us before retry", seconds);
 #ifdef _WIN32
 				Sleep(seconds * 1000);
 #else
@@ -389,6 +400,8 @@ public:
 			if ((http_response.status == 429 || http_response.status == 503) && attempt < retries) {
 				/* GrandSlam throttles repeated sign-in attempts; back off. */
 				unsigned int seconds = 1u << (attempt < 3 ? attempt : 3);
+				verbose_log("gs HTTP %ld throttled; sleeping %us before retry",
+				            http_response.status, seconds);
 #ifdef _WIN32
 				Sleep(seconds * 1000);
 #else
@@ -398,18 +411,30 @@ public:
 			}
 			if (http_debug) fprintf(stderr, "  response %d: %s\n", http_response.status, http_response.body.c_str());
 			if (http_response.status < 200 || http_response.status >= 300) {
+				verbose_log("gs HTTP error %ld for %s", http_response.status, endpoint.c_str());
 				if (error) *error = "GrandSlam returned HTTP " + std::to_string(http_response.status);
 				return false;
 			}
 			plist_t root = plist_from_string(http_response.body, error);
-			if (!root) return false;
+			if (!root) {
+				verbose_log("gs plist parse failed: %s",
+				            error && !error->empty() ? error->c_str() : "unknown");
+				return false;
+			}
 			plist_t result = plist_dict_item(root, "Response");
 			if (!result || plist_get_node_type(result) != PLIST_DICT) {
 				plist_free(root);
+				verbose_log("gs response missing 'Response' dict");
 				if (error) *error = "GrandSlam response is missing 'Response'";
 				return false;
 			}
-			if (!check_error(result, error)) { plist_free(root); return false; }
+			if (!check_error(result, error)) {
+				verbose_log("gs error status: %s",
+				            error && !error->empty() ? error->c_str() : "unknown");
+				plist_free(root);
+				return false;
+			}
+			verbose_log("gs POST ok %s", endpoint.c_str());
 			*response = plist_copy(result);
 			plist_free(root);
 			return true;
@@ -644,6 +669,7 @@ static bool anisette_client_info(sid_anisette_t* anisette, size_t index,
 		return false;
 	}
 	std::string url = std::string(anisette->servers[index].address) + "/v3/client_info";
+	verbose_log("anisette[%zu]: client_info %s", index, url.c_str());
 	HttpResponse response;
 	if (!anisette->http.request("GET", url, {}, "", &response, error)) return false;
 	if (response.status < 200 || response.status >= 300) {
@@ -685,8 +711,13 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 			ws_url = "ws://" + ws_url.substr(http.size());
 	}
 
+	verbose_log("anisette[%zu]: V3 provisioning start %s", index, address.c_str());
 	WebSocket* socket = WebSocket::connect(ws_url, error);
-	if (!socket) return false;
+	if (!socket) {
+		verbose_log("anisette[%zu]: WS connect failed: %s", index,
+		            error && !error->empty() ? error->c_str() : "unknown");
+		return false;
+	}
 	Headers provisioning_headers;
 	provisioning_headers.emplace_back("X-Apple-I-MD-LU", hex_encode(state->md_lu));
 	provisioning_headers.emplace_back("X-Mme-Device-Id", state->device_id);
@@ -698,6 +729,7 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 	for (int step = 0; step < 12; step++) {
 		std::string message;
 		bool closed = false;
+		verbose_log("anisette[%zu]: provision step %d/12 waiting WS message", index, step + 1);
 		if (!socket->recv_text(&message, &closed, error)) break;
 		if (closed) { if (error) *error = "anisette provisioning socket closed early"; break; }
 		Json request;
@@ -708,6 +740,7 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 		}
 		std::string result_raw = request.get("result").as_string();
 		std::string result = lower_copy(result_raw);
+		verbose_log("anisette[%zu]: provision message result=%s", index, result_raw.c_str());
 
 		if (result == "giveidentifier") {
 			Json answer = Json::object();
@@ -779,6 +812,9 @@ static bool anisette_provision(sid_anisette_t* anisette, size_t index,
 	socket->close();
 	delete socket;
 	gs->set_request_timeout(60);
+	if (!ok)
+		verbose_log("anisette[%zu]: V3 provisioning failed: %s", index,
+		            error && !error->empty() ? error->c_str() : "unknown");
 	return ok;
 }
 
@@ -787,6 +823,8 @@ static bool anisette_fetch_headers(sid_anisette_t* anisette, size_t index,
                                    plist_t* headers, std::string* error)
 {
 	std::string url = std::string(anisette->servers[index].address) + "/v3/get_headers";
+	verbose_log("anisette[%zu]: V3 get_headers %s (sim=%s)", index, url.c_str(),
+	            sim && !sim->empty() ? "yes" : "no");
 	Json body = Json::object();
 	body["identifier"] = Json::string(sid::base64_encode(state->identifier));
 	body["adi_pb"] = Json::string(sid::base64_encode(state->adi_pb));
@@ -855,6 +893,7 @@ static bool anisette_fetch_headers_v1(sid_anisette_t* anisette, size_t index,
                                       plist_t* headers, std::string* error)
 {
 	std::string url = std::string(anisette->servers[index].address) + "/";
+	verbose_log("anisette[%zu]: V1 fallback GET %s", index, url.c_str());
 	HttpResponse response;
 	if (!anisette->http.request("GET", url, {}, "", &response, error)) return false;
 	if (response.status < 200 || response.status >= 300) {
@@ -919,6 +958,20 @@ static bool anisette_prepare(sid_anisette_t* anisette, size_t index,
 /* ------------------------------------------------------------------------ */
 
 enum class LoginState { NeedsLogin, NeedsDevice, NeedsDeviceVerify, NeedsSms, NeedsSmsVerify, LoggedIn, Aborted };
+
+static const char* login_state_name(LoginState state)
+{
+	switch (state) {
+	case LoginState::NeedsLogin: return "NeedsLogin";
+	case LoginState::NeedsDevice: return "NeedsDevice";
+	case LoginState::NeedsDeviceVerify: return "NeedsDeviceVerify";
+	case LoginState::NeedsSms: return "NeedsSms";
+	case LoginState::NeedsSmsVerify: return "NeedsSmsVerify";
+	case LoginState::LoggedIn: return "LoggedIn";
+	case LoginState::Aborted: return "Aborted";
+	}
+	return "?";
+}
 
 struct sid_apple_id {
 	std::string apple_id;
@@ -1166,14 +1219,20 @@ extern "C" sid_error_t sid_anisette_get_client_info(sid_anisette_t* anisette,
 		if (result != SID_E_SUCCESS) return result;
 	}
 	std::string error;
-	for (size_t i = 0; i < std::min(anisette->servers.size(), static_cast<size_t>(SID_MAX_SERVER_ATTEMPTS)); i++) {
+	const size_t try_count = std::min(anisette->servers.size(), static_cast<size_t>(SID_MAX_SERVER_ATTEMPTS));
+	verbose_log("anisette: get_client_info over %zu/%zu configured servers",
+	            try_count, anisette->servers.size());
+	for (size_t i = 0; i < try_count; i++) {
 		if (anisette_client_info(anisette, i, &anisette->client_info,
 		                         &anisette->user_agent, &error)) {
 			anisette->active = i;
+			verbose_log("anisette: active server is [%zu] %s", i,
+			            anisette->servers[i].address ? anisette->servers[i].address : "");
 			*client_info = strdup(anisette->client_info.c_str());
 			*user_agent = strdup(anisette->user_agent.c_str());
 			return SID_E_SUCCESS;
 		}
+		verbose_log("anisette[%zu]: client_info failed: %s", i, error.c_str());
 	}
 	return sid_fail(SID_E_CONNECTION, "could not get anisette client info: %s", error.c_str());
 }
@@ -1189,22 +1248,31 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 
 	time_t now = time(nullptr);
 	if (anisette->headers && now - anisette->headers_at < 60) {
+		verbose_log("anisette: using cached machine headers (%lds old)", static_cast<long>(now - anisette->headers_at));
 		*headers = plist_copy(anisette->headers);
 		return SID_E_SUCCESS;
 	}
 
 	std::string last_error;
-	for (size_t i = 0; i < std::min(anisette->servers.size(), static_cast<size_t>(SID_MAX_SERVER_ATTEMPTS)); i++) {
+	const size_t header_servers = std::min(anisette->servers.size(), static_cast<size_t>(SID_MAX_SERVER_ATTEMPTS));
+	verbose_log("anisette: fetching machine headers from up to %zu servers (%zu configured)",
+	            header_servers, anisette->servers.size());
+	for (size_t i = 0; i < header_servers; i++) {
 		last_error.clear();
 		std::string info;
 		std::string agent;
 		std::string error;
 		plist_t result = nullptr;
+		verbose_log("anisette[%zu]: server %s", i,
+		            anisette->servers[i].address ? anisette->servers[i].address : "");
 
 		if (anisette_client_info(anisette, i, &info, &agent, &error)) {
 			SidAnisetteState state = anisette_state_for(anisette, anisette->servers[i].address);
+			verbose_log("anisette[%zu]: identity %s (adi_pb %s)", i,
+			            state.device_id.c_str(), state.adi_pb.empty() ? "empty -> needs provisioning" : "cached");
 			SidGrandSlam* gs = new SidGrandSlam(info, agent);
 			if (!gs->fetch_url_bag(&error)) {
+				verbose_log("anisette[%zu]: url bag fetch failed: %s", i, error.c_str());
 				last_error = error;
 			} else {
 				bool needs_provisioning = state.adi_pb.empty();
@@ -1212,6 +1280,8 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 				    !anisette_fetch_headers(anisette, i, &state, nullptr, &result, &error)) {
 					/* -45061 means the ADI identity is not provisioned here. */
 					needs_provisioning = error.find("-45061") != std::string::npos;
+					verbose_log("anisette[%zu]: V3 get_headers failed (%s), needs_provisioning=%d",
+					            i, error.c_str(), needs_provisioning ? 1 : 0);
 					if (!needs_provisioning) last_error = error;
 				}
 				if (needs_provisioning && last_error.empty()) {
@@ -1228,6 +1298,7 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 			}
 			delete gs;
 		} else {
+			verbose_log("anisette[%zu]: client_info failed: %s", i, error.c_str());
 			last_error = error;
 		}
 
@@ -1236,9 +1307,11 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 		if (!result) {
 			std::string v1_error;
 			if (anisette_fetch_headers_v1(anisette, i, &result, &v1_error)) {
+				verbose_log("anisette[%zu]: V1 fallback succeeded", i);
 				info.clear();
 				agent.clear();
 			} else {
+				verbose_log("anisette[%zu]: V1 fallback failed: %s", i, v1_error.c_str());
 				if (!last_error.empty()) last_error += "; ";
 				last_error += "V1 fallback: " + v1_error;
 			}
@@ -1374,17 +1447,21 @@ extern "C" void sid_apple_id_free(sid_apple_id_t* account) { delete account; }
 static bool apple_id_login_round(sid_apple_id_t* account, const std::string& password,
                                  std::string* error)
 {
+	verbose_log("gsa: login round -> obtaining anisette cpd");
 	plist_t cpd = nullptr;
 	sid_error_t cpd_result = sid_anisette_get_cpd(account->anisette, &cpd);
 	if (cpd_result != SID_E_SUCCESS) {
 		*error = "could not obtain anisette data for sign-in";
 		const char* detail = sid_last_error();
 		if (detail && *detail) { *error += ": "; *error += detail; }
+		verbose_log("gsa: get_cpd failed: %s", error->c_str());
 		return false;
 	}
+	verbose_log("gsa: anisette cpd ready");
 
 	std::string service = account->gs->url("gsService");
 	if (service.empty()) { plist_free(cpd); *error = "GrandSlam has no gsService URL"; return false; }
+	verbose_log("gsa: gsService = %s", service.c_str());
 	account->gs->set_serial_number(account->anisette->serial_number);
 
 	sid::Srp srp;
@@ -1407,9 +1484,16 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	plist_dict_set_item(request, "u", plist_new_string(account->apple_id.c_str()));
 
 	plist_t response = nullptr;
+	verbose_log("gsa: sending SRP init");
 	bool ok = account->gs->plist_request(service, init, {}, 3, &response, error);
 	plist_free(init);
-	if (!ok) { plist_free(cpd); *error = "GrandSlam init: " + *error; return false; }
+	if (!ok) {
+		verbose_log("gsa: SRP init failed: %s", error->c_str());
+		plist_free(cpd);
+		*error = "GrandSlam init: " + *error;
+		return false;
+	}
+	verbose_log("gsa: SRP init response received");
 
 	/* Anisette resync (hsc 434): ask the server for corrected machine data. */
 	plist_t status = plist_dict_item(response, "Status");
@@ -1464,6 +1548,8 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		return false;
 	}
 
+	verbose_log("gsa: challenge sp=%s iterations=%d; computing PBKDF2 + SRP proof",
+	            protocol.c_str(), iterations);
 	std::string hashed = sid::sha256(password);
 	std::string password_input = protocol == "s2k_fo" ? hex_encode(hashed) : hashed;
 	std::string password_buf;
@@ -1471,6 +1557,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		*error = "PBKDF2 derivation failed";
 		return false;
 	}
+	verbose_log("gsa: PBKDF2 done");
 
 	std::string proof;
 	std::string expected_m2;
@@ -1504,9 +1591,14 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 	Headers close_headers;
 	close_headers.emplace_back("Connection", "close");
 	plist_t final_response = nullptr;
+	verbose_log("gsa: sending SRP complete (M1)");
 	ok = account->gs->plist_request(service, complete, close_headers, 3, &final_response, error);
 	plist_free(complete);
-	if (!ok) { *error = "GrandSlam complete: " + *error; return false; }
+	if (!ok) {
+		verbose_log("gsa: SRP complete failed: %s", error->c_str());
+		*error = "GrandSlam complete: " + *error;
+		return false;
+	}
 
 	std::string server_m2 = plist_data(final_response, "M2");
 	if (server_m2 != expected_m2) {
@@ -1542,6 +1634,9 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		return false;
 	} else if (hsc == 409) account->state = LoginState::NeedsDeviceVerify;
 	else account->state = LoginState::LoggedIn;
+	verbose_log("gsa: login round done auth=%s hsc=%lld -> next state=%s",
+	            auth.empty() ? "(none)" : auth.c_str(), static_cast<long long>(hsc),
+	            login_state_name(account->state));
 	return true;
 }
 
@@ -1687,12 +1782,14 @@ static bool apple_id_two_factor_round(sid_apple_id_t* account, const std::string
 	}
 
 	std::string answer;
+	verbose_log("2fa: invoking two-factor callback (interactive prompt on stdin/stdout)");
 	if (!ask_two_factor(account, sms ? SID_2FA_SMS : SID_2FA_DEVICE, details, &answer)) {
 		plist_free(details);
 		account->state = LoginState::Aborted;
 		*error = "two-factor prompt was cancelled";
 		return false;
 	}
+	verbose_log("2fa: callback returned answer (len=%zu)", answer.size());
 	plist_free(details);
 
 	if (answer == "q" || answer == "Q") {
@@ -1747,6 +1844,7 @@ extern "C" sid_error_t sid_apple_id_login(sid_apple_id_t* account, const char* p
 	if (!account || !password || !*password)
 		return sid_fail(SID_E_INVALID_ARG, "sid_apple_id_login: NULL argument");
 
+	verbose_log("sid_apple_id_login: enter (gs initialized=%d)", account->gs ? 1 : 0);
 	std::string error;
 	if (!account->gs) {
 		char* info = nullptr;
@@ -1762,6 +1860,8 @@ extern "C" sid_error_t sid_apple_id_login(sid_apple_id_t* account, const char* p
 
 	int identity_retries = 0;
 	for (int attempt = 0; attempt < 21; attempt++) {
+		verbose_log("sid_apple_id_login: loop iteration %d/20 state=%s",
+		            attempt + 1, login_state_name(account->state));
 		if (account->state == LoginState::LoggedIn) return SID_E_SUCCESS;
 		if (account->state == LoginState::Aborted)
 			return sid_fail(SID_E_CANCELLED, "%s", error.c_str());
@@ -1776,10 +1876,12 @@ extern "C" sid_error_t sid_apple_id_login(sid_apple_id_t* account, const char* p
 			 * and try again, up to 6 times in total. */
 			if (error.find("-29004") != std::string::npos && identity_retries < 5) {
 				identity_retries++;
+				verbose_log("gsa: -29004 rejected ADI identity, rotating identity (retry %d/5)", identity_retries);
 				anisette_reset_identity(account->anisette, account->anisette->active);
 				error.clear();
 				continue;
 			}
+			verbose_log("sid_apple_id_login: failing with: %s", error.c_str());
 			return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "Apple ID login failed" : error.c_str());
 		}
 	}
@@ -1833,9 +1935,13 @@ extern "C" sid_error_t sid_apple_id_get_app_token(sid_apple_id_t* account,
 
 	std::string error;
 	plist_t response = nullptr;
+	verbose_log("gsa: requesting app token for %s", full_app.c_str());
 	bool ok = account->gs->plist_request(service, body, {}, 3, &response, &error);
 	plist_free(body);
-	if (!ok) return sid_fail(SID_E_AUTH_FAILED, "%s", error.c_str());
+	if (!ok) {
+		verbose_log("gsa: app token request failed: %s", error.c_str());
+		return sid_fail(SID_E_AUTH_FAILED, "%s", error.c_str());
+	}
 
 	std::string encrypted = plist_data(response, "et");
 	plist_free(response);
@@ -1884,9 +1990,14 @@ extern "C" sid_error_t sid_developer_new_from_apple_id(sid_developer_t** out,
 	if (!account->spd || !account->gs || !account->anisette)
 		return sid_fail(SID_E_AUTH_FAILED, "sid_developer_new_from_apple_id: sign in first");
 
+	verbose_log("developer: fetching xcode app token for developer session");
 	char* token = nullptr;
 	sid_error_t result = sid_apple_id_get_app_token(account, "com.apple.gs.xcode.auth", &token);
-	if (result != SID_E_SUCCESS) return result;
+	if (result != SID_E_SUCCESS) {
+		verbose_log("developer: failed to get app token (err=%d)", static_cast<int>(result));
+		return result;
+	}
+	verbose_log("developer: app token ok");
 
 	std::string adsid = plist_string(account->spd, "adsid");
 	sid_developer_t* dev = nullptr;
