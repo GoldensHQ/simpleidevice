@@ -149,13 +149,15 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	headers.emplace_back("Accept", "text/x-xml-plist");
 	headers.emplace_back("Accept-Language", "en-us");
 	headers.emplace_back("Connection", "close");
-	headers.emplace_back("User-Agent", user_agent && *user_agent ? user_agent : "akd/1.0");
+	/* Claim the same Mac identity that the Xcode token was issued for. */
+	(void)client_info;
+	(void)user_agent;
+	headers.emplace_back("User-Agent", SID_XCODE_TOKEN_USER_AGENT);
 	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
 	headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
 	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
 	headers.emplace_back("X-Apple-GS-Token", dev->token);
-	if (client_info && *client_info)
-		headers.emplace_back("X-Mme-Client-Info", client_info);
+	headers.emplace_back("X-Mme-Client-Info", SID_XCODE_TOKEN_CLIENT_INFO);
 	free(client_info);
 	free(user_agent);
 
@@ -182,8 +184,15 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	HttpClient http;
 	http.set_timeout(30);
 	HttpResponse response;
+	const bool http_debug = getenv("SID_DEBUG_HTTP") != nullptr;
+	if (http_debug) {
+		fprintf(stderr, "developer request %s\n", action);
+		for (const auto &header : headers)
+			fprintf(stderr, "  %s: %s\n", header.first.c_str(), header.second.c_str());
+	}
 	if (!http.request("POST", url, headers, plist_to_string(body), &response, error))
 		return false;
+	if (http_debug) fprintf(stderr, "  response %d: %s\n", response.status, response.body.c_str());
 	if (response.status < 200 || response.status >= 300) {
 		if (error) *error = "developer portal returned HTTP " + std::to_string(response.status);
 		return false;

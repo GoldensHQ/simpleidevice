@@ -111,4 +111,12 @@ plist_t sid_pair_record_plist(const sid_pair_record_t *record);
 /** Writes a diagnostic line to the configured sinks. */
 void sid_log_write(int level, const char *format, ...);
 
+/* Identity for the Xcode app-token request and the developer services that
+ * use the token.  Apple refuses the token (-80046) when the request claims a
+ * non-Mac client, even if the sign-in itself used another platform. */
+#define SID_XCODE_TOKEN_CLIENT_INFO \
+	"<MacBookPro17,1> <Mac OS X;26.2.2;25C56> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+#define SID_XCODE_TOKEN_USER_AGENT \
+	"akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+
 #endif /* SIMPLEIDEVICE_INTERNAL_H */

@@ -68,6 +68,16 @@ using sid::WebSocket;
 /* Do not walk the entire public server list when several servers are down. */
 #define SID_MAX_SERVER_ATTEMPTS 5
 
+/* Apple rejects sign-in (-20970 / HTTP 503) unless the client identifies itself
+ * as Xcode with a known-good macOS/Xcode build.  Values follow SideSign PR #14
+ * and the sidestore-login-fix workaround. */
+#define SID_XCODE_USER_AGENT \
+	"AuthKit/1 (Macintosh; OS X 10.15.7; 19H15) (com.apple.dt.Xcode/12.0)"
+#define SID_XCODE_VERSION "12.0"
+#define SID_FALLBACK_SERIAL "C02000000000"
+/* Cache tag for saved ADI identities; bump it when the headers change. */
+#define SID_STATE_CONFIG "xcode-mac-26.2.2"
+
 /* GrandSlam is served by gsa.apple.com and gsd.apple.com.  Try both so a
  * single unavailable host does not make sign-in impossible; SID_GSA_HOST
  * pins one host explicitly. */
@@ -326,9 +336,13 @@ public:
 			headers.emplace_back("Accept", "text/xml");
 		}
 		headers.emplace_back("X-Mme-Client-Info", client_info_);
-		headers.emplace_back("User-Agent", user_agent_);
-		headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
+		headers.emplace_back("User-Agent",
+		                      user_agent_.empty() ? SID_XCODE_USER_AGENT : user_agent_);
+		headers.emplace_back("X-Xcode-Version", xcode_version_);
 		headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
+		headers.emplace_back("X-Apple-Client-App-Name", "Xcode");
+		headers.emplace_back("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode");
+		headers.emplace_back("X-Apple-I-SRL-NO", serial_.empty() ? SID_FALLBACK_SERIAL : serial_);
 		headers.emplace_back("Connection", "close");
 		return headers;
 	}
@@ -343,6 +357,12 @@ public:
 			HttpResponse http_response;
 			Headers headers = base_headers(false);
 			for (const auto& pair : extra) headers.push_back(pair);
+			const bool http_debug = getenv("SID_DEBUG_HTTP") != nullptr;
+			if (http_debug) {
+				fprintf(stderr, "GrandSlam request %s\n", endpoint.c_str());
+				for (const auto& header : headers)
+					fprintf(stderr, "  %s: %s\n", header.first.c_str(), header.second.c_str());
+			}
 			if (!http_.request("POST", endpoint, headers, plist_to_string(body),
 			                  &http_response, error)) {
 				/* Apple sometimes drops the connection (empty reply); retry. */
@@ -376,6 +396,7 @@ public:
 #endif
 				continue;
 			}
+			if (http_debug) fprintf(stderr, "  response %d: %s\n", http_response.status, http_response.body.c_str());
 			if (http_response.status < 200 || http_response.status >= 300) {
 				if (error) *error = "GrandSlam returned HTTP " + std::to_string(http_response.status);
 				return false;
@@ -413,10 +434,20 @@ public:
 	const std::string& user_agent() const { return user_agent_; }
 	std::string endpoint(const char* path) const { return "https://" + host_ + path; }
 	void set_request_timeout(long seconds) { http_.set_timeout(seconds); }
+	void set_serial_number(const std::string& serial) { serial_ = serial; }
+	/* Change the claimed device for the following requests. */
+	void set_claim(const std::string& client_info, const std::string& user_agent)
+	{
+		if (!client_info.empty()) client_info_ = client_info;
+		if (!user_agent.empty()) user_agent_ = user_agent;
+	}
+	void set_xcode_version(const std::string& version) { xcode_version_ = version; }
 
 private:
 	std::string client_info_;
 	std::string user_agent_;
+	std::string xcode_version_ = SID_XCODE_VERSION;
+	std::string serial_;
 	HttpClient http_;
 	plist_t root_;
 	std::string host_;
@@ -453,6 +484,7 @@ struct sid_anisette {
 	std::map<std::string, SidAnisetteState> states;
 	std::string client_info;
 	std::string user_agent;
+	std::string serial_number;
 	plist_t headers = nullptr;
 	time_t headers_at = 0;
 	HttpClient http;
@@ -544,7 +576,9 @@ static SidAnisetteState anisette_state_for(sid_anisette_t* anisette, const std::
 	if (it != anisette->states.end()) return it->second;
 
 	Json stored = anisette->state_file.get(url);
-	if (stored.is_object()) {
+	/* States saved under an older header configuration are invalid: Apple
+	 * rejects an ADI identity provisioned for a different client. */
+	if (stored.is_object() && stored.get("config").as_string() == SID_STATE_CONFIG) {
 		SidAnisetteState state;
 		bool valid = sid::base64_decode(stored.get("identifier").as_string()).size() == 16;
 		if (valid) {
@@ -563,6 +597,7 @@ static SidAnisetteState anisette_state_for(sid_anisette_t* anisette, const std::
 	SidAnisetteState state = SidAnisetteState::create();
 	anisette->states[url] = state;
 	Json entry = Json::object();
+	entry["config"] = Json::string(SID_STATE_CONFIG);
 	entry["identifier"] = Json::string(sid::base64_encode(state.identifier));
 	entry["adi_pb"] = Json::string("");
 	anisette->state_file[url] = entry;
@@ -576,10 +611,29 @@ static void store_adi_pb(sid_anisette_t* anisette, const std::string& url, const
 	state.adi_pb = adi_pb;
 	anisette->states[url] = state;
 	Json entry = Json::object();
+	entry["config"] = Json::string(SID_STATE_CONFIG);
 	entry["identifier"] = Json::string(sid::base64_encode(state.identifier));
 	entry["adi_pb"] = Json::string(sid::base64_encode(adi_pb));
 	anisette->state_file[url] = entry;
 	save_state_file(anisette);
+}
+
+/* Drop the current ADI identity (and its headers) so the next request
+ * provisions a fresh one.  Used to retry after Apple rejects an identity
+ * with -29004. */
+static void anisette_reset_identity(sid_anisette_t* anisette, size_t index)
+{
+	if (index < anisette->servers.size()) {
+		std::string url = anisette->servers[index].address;
+		anisette->states.erase(url);
+		Json entry = Json::object();
+		entry["config"] = Json::string(SID_STATE_CONFIG);
+		anisette->state_file[url] = entry;
+		save_state_file(anisette);
+	}
+	if (anisette->headers) { plist_free(anisette->headers); anisette->headers = nullptr; }
+	anisette->headers_at = 0;
+	anisette->serial_number.clear();
 }
 
 static bool anisette_client_info(sid_anisette_t* anisette, size_t index,
@@ -776,6 +830,19 @@ static bool anisette_fetch_headers(sid_anisette_t* anisette, size_t index,
 	plist_dict_set_item(dict, "X-Apple-I-MD-M", plist_new_string(machine.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-RINFO", plist_new_string(routing.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-LU", plist_new_string(hex_encode(state->md_lu).c_str()));
+	/* Keep the remaining machine headers the server may return (serial number,
+	 * client time, time zone, locale). Apple rejects sign-in without them. */
+	static const char* extra_keys[] = {
+		"X-Apple-I-Client-Time", "X-Apple-I-TimeZone", "X-Apple-Locale",
+		"X-Apple-I-SRL-NO"
+	};
+	for (const char* key : extra_keys) {
+		std::string value = reply.get(key).as_string();
+		if (value.empty()) continue;
+		plist_dict_set_item(dict, key, plist_new_string(value.c_str()));
+		if (!strcmp(key, "X-Apple-I-SRL-NO") && value != "0")
+			anisette->serial_number = value;
+	}
 	*headers = dict;
 	return true;
 }
@@ -815,6 +882,17 @@ static bool anisette_fetch_headers_v1(sid_anisette_t* anisette, size_t index,
 	plist_dict_set_item(dict, "X-Apple-I-MD-M", plist_new_string(machine.c_str()));
 	plist_dict_set_item(dict, "X-Apple-I-MD-RINFO", plist_new_string(routing.c_str()));
 	if (!lu.empty()) plist_dict_set_item(dict, "X-Apple-I-MD-LU", plist_new_string(lu.c_str()));
+	static const char* extra_keys[] = {
+		"X-Apple-I-Client-Time", "X-Apple-I-TimeZone", "X-Apple-Locale",
+		"X-Apple-I-SRL-NO"
+	};
+	for (const char* key : extra_keys) {
+		std::string value = reply.get(key).as_string();
+		if (value.empty()) continue;
+		plist_dict_set_item(dict, key, plist_new_string(value.c_str()));
+		if (!strcmp(key, "X-Apple-I-SRL-NO") && value != "0")
+			anisette->serial_number = value;
+	}
 	*headers = dict;
 	return true;
 }
@@ -827,6 +905,10 @@ static bool anisette_prepare(sid_anisette_t* anisette, size_t index,
 	                          &anisette->user_agent, error))
 		return false;
 	SidGrandSlam* gs = new SidGrandSlam(anisette->client_info, anisette->user_agent);
+	/* The ADI identity is provisioned with these claims. Every later request
+	 * must use the same machine, or Apple answers -22410. */
+	gs->set_claim(SID_XCODE_TOKEN_CLIENT_INFO, SID_XCODE_TOKEN_USER_AGENT);
+	gs->set_xcode_version("27.0 (27A5218g)");
 	if (!gs->fetch_url_bag(error)) { delete gs; return false; }
 	*gs_out = gs;
 	return true;
@@ -1134,6 +1216,8 @@ extern "C" sid_error_t sid_anisette_get_headers(sid_anisette_t* anisette, plist_
 				}
 				if (needs_provisioning && last_error.empty()) {
 					if (!anisette_provision(anisette, i, &state, gs, &error)) {
+						if (getenv("SID_DEBUG_HTTP"))
+							fprintf(stderr, "anisette provisioning failed: %s\n", error.c_str());
 						last_error = error;
 					} else {
 						result = nullptr;
@@ -1183,6 +1267,8 @@ static void build_cpd_from_headers(plist_t headers, plist_t* cpd)
 	plist_dict_set_item(dict, "pbe", plist_new_string("false"));
 	plist_dict_set_item(dict, "prkgen", plist_new_string("true"));
 	plist_dict_set_item(dict, "svct", plist_new_string("iCloud"));
+	/* Identify the client as Xcode, like SideSign PR #14. */
+	plist_dict_set_item(dict, "capp", plist_new_string("Xcode"));
 	/* GrandSlam expects the device/time data from the anisette headers too. */
 	static const char* keys[] = {
 		"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M",
@@ -1193,6 +1279,21 @@ static void build_cpd_from_headers(plist_t headers, plist_t* cpd)
 		plist_t item = plist_dict_item(headers, key);
 		if (item) plist_dict_set_item(dict, key, plist_copy(item));
 	}
+	/* Apple rejects sign-in when the serial number is empty or "0". */
+	std::string serial = plist_string(headers, "X-Apple-I-SRL-NO");
+	if (serial.empty() || serial == "0")
+		plist_dict_set_item(dict, "X-Apple-I-SRL-NO", plist_new_string(SID_FALLBACK_SERIAL));
+	if (plist_string(headers, "X-Apple-I-Client-Time").empty()) {
+		time_t now = time(nullptr);
+		struct tm* utc = gmtime(&now);
+		char buffer[32] = {0};
+		if (utc) strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", utc);
+		plist_dict_set_item(dict, "X-Apple-I-Client-Time", plist_new_string(buffer[0] ? buffer : "2020-01-01T00:00:00Z"));
+	}
+	if (plist_string(headers, "X-Apple-I-TimeZone").empty())
+		plist_dict_set_item(dict, "X-Apple-I-TimeZone", plist_new_string("UTC"));
+	if (plist_string(headers, "X-Apple-Locale").empty())
+		plist_dict_set_item(dict, "X-Apple-Locale", plist_new_string("en_US"));
 	std::string device = plist_string(headers, "X-Mme-Device-Id");
 	if (!device.empty())
 		plist_dict_set_item(dict, "AppleIDClientIdentifier", plist_new_string(device.c_str()));
@@ -1284,6 +1385,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 
 	std::string service = account->gs->url("gsService");
 	if (service.empty()) { plist_free(cpd); *error = "GrandSlam has no gsService URL"; return false; }
+	account->gs->set_serial_number(account->anisette->serial_number);
 
 	sid::Srp srp;
 	std::string a;
@@ -1386,6 +1488,7 @@ static bool apple_id_login_round(sid_apple_id_t* account, const std::string& pas
 		if (detail && *detail) { *error += ": "; *error += detail; }
 		return false;
 	}
+	account->gs->set_serial_number(account->anisette->serial_number);
 	plist_t complete = plist_new_dict();
 	plist_dict_set_item(complete, "Header", plist_new_dict());
 	plist_t header = plist_dict_item(complete, "Header");
@@ -1657,7 +1760,8 @@ extern "C" sid_error_t sid_apple_id_login(sid_apple_id_t* account, const char* p
 			return sid_fail(SID_E_CONNECTION, "%s", error.c_str());
 	}
 
-	for (int attempt = 0; attempt < 15; attempt++) {
+	int identity_retries = 0;
+	for (int attempt = 0; attempt < 21; attempt++) {
 		if (account->state == LoginState::LoggedIn) return SID_E_SUCCESS;
 		if (account->state == LoginState::Aborted)
 			return sid_fail(SID_E_CANCELLED, "%s", error.c_str());
@@ -1667,8 +1771,17 @@ extern "C" sid_error_t sid_apple_id_login(sid_apple_id_t* account, const char* p
 			ok = apple_id_login_round(account, password, &error);
 		else
 			ok = apple_id_two_factor_round(account, password, &error);
-		if (!ok && account->state != LoginState::Aborted)
+		if (!ok && account->state != LoginState::Aborted) {
+			/* -29004: Apple rejected this ADI identity.  Rotate the identity
+			 * and try again, up to 6 times in total. */
+			if (error.find("-29004") != std::string::npos && identity_retries < 5) {
+				identity_retries++;
+				anisette_reset_identity(account->anisette, account->anisette->active);
+				error.clear();
+				continue;
+			}
 			return sid_fail(SID_E_AUTH_FAILED, "%s", error.empty() ? "Apple ID login failed" : error.c_str());
+		}
 	}
 	return sid_fail(SID_E_TIMEOUT, "Apple ID sign-in did not converge");
 }
@@ -1700,6 +1813,7 @@ extern "C" sid_error_t sid_apple_id_get_app_token(sid_apple_id_t* account,
 		return sid_fail(cpd_result, "could not obtain anisette data for app token: %s",
 		                detail && *detail ? detail : "unknown error");
 	}
+	account->gs->set_serial_number(account->anisette->serial_number);
 
 	plist_t body = plist_new_dict();
 	plist_dict_set_item(body, "Header", plist_new_dict());
