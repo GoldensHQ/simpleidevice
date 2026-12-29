@@ -123,20 +123,23 @@ public enum Backup2 {
             let box = CallbackBox(filter)
             keepAlive.append(box)
             c.filter = backupFilterTrampoline
-            c.filter_user = callbackUserPointer(box)
+            c.filter_user = Unmanaged.passUnretained(box).toOpaque()
         }
-        if let progress = options.progress {
-            let box = CallbackBox(progress)
+        // The C engine has a single `user` pointer shared by the progress and
+        // log callbacks, so both must be boxed together.  Boxing them separately
+        // and reusing `user` made one trampoline cast the other's box to the
+        // wrong closure type (a segfault on the first log line during a backup).
+        if options.progress != nil || options.log != nil {
+            let box = CallbackBox(Backup2CallbackBox(progress: options.progress, log: options.log))
             keepAlive.append(box)
-            c.progress = progressTrampoline
-            c.user = callbackUserPointer(box)
-        }
-        if let log = options.log {
-            let box = CallbackBox(log)
-            keepAlive.append(box)
-            c.log = logTrampoline
-            if c.user == nil {
-                c.user = callbackUserPointer(box)
+            let user = Unmanaged.passUnretained(box).toOpaque()
+            if options.progress != nil {
+                c.progress = backup2ProgressTrampoline
+                c.user = user
+            }
+            if options.log != nil {
+                c.log = backup2LogTrampoline
+                c.user = user
             }
         }
         try withExtendedLifetime(pool) {
@@ -159,6 +162,27 @@ public enum Backup2 {
         try sidCheck(sid_backup2_read_manifest(backupDirectory, udid, &node))
         return try PlistValue.take(node)
     }
+}
+
+/// Holds both closure handlers because `sid_backup2_options_t` passes the same
+/// `user` pointer to its `progress` and `log` callbacks.
+private final class Backup2CallbackBox {
+    let progress: ProgressHandler?
+    let log: LogHandler?
+
+    init(progress: ProgressHandler?, log: LogHandler?) {
+        self.progress = progress
+        self.log = log
+    }
+}
+
+private let backup2ProgressTrampoline: sid_progress_cb_t = { done, total, user in
+    callbackBox(user, as: Backup2CallbackBox.self)?.handler.progress?(done, total)
+}
+
+private let backup2LogTrampoline: sid_log_cb_t = { level, message, user in
+    let text = message.map { String(cString: $0) } ?? ""
+    callbackBox(user, as: Backup2CallbackBox.self)?.handler.log?(level, text)
 }
 
 /// Alias for symmetry with the Python service name.

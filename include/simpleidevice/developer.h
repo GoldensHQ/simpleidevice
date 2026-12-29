@@ -79,6 +79,25 @@ SIMPLEIDEVICE_API sid_error_t sid_developer_create_certificate(
                                 char **key_pem_out);
 
 /**
+ * Lists the team's development certificates.  On success @p certificates_out
+ * receives a plist array of dictionaries from the developer portal (for
+ * example with keys "name", "machineName" and "serialNumber").  The caller
+ * frees it with plist_free().
+ */
+SIMPLEIDEVICE_API sid_error_t sid_developer_list_certificates(
+                                sid_developer_t *developer,
+                                const char *team_id,
+                                plist_t *certificates_out);
+
+/**
+ * Revokes a development certificate by its serial number.
+ */
+SIMPLEIDEVICE_API sid_error_t sid_developer_revoke_certificate(
+                                sid_developer_t *developer,
+                                const char *team_id,
+                                const char *serial_number);
+
+/**
  * Makes sure the team has an explicit App ID for @p identifier and returns
  * its portal appIdId (free with sid_developer_free_string()).  @p name may be
  * NULL.  A free account needs one explicit App ID per bundle identifier.

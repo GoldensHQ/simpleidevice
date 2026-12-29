@@ -130,6 +130,7 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 		return false;
 	}
 	*response_out = nullptr;
+	sid::verbose_log("dev-portal: %s start (team=%s)", action, team_id && *team_id ? team_id : "-");
 
 	plist_dict_set_item(body, "clientId", plist_new_string(DEV_CLIENT_ID));
 	plist_dict_set_item(body, "protocolVersion", plist_new_string(DEV_PROTOCOL));
@@ -149,19 +150,26 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	headers.emplace_back("Accept", "text/x-xml-plist");
 	headers.emplace_back("Accept-Language", "en-us");
 	headers.emplace_back("Connection", "close");
-	headers.emplace_back("User-Agent", user_agent && *user_agent ? user_agent : "akd/1.0");
+	/* Match the GrandSlam client identity and headers that obtained the Xcode
+	 * token (isideload GrandSlam::base_headers + DeveloperSession::get_headers). */
+	headers.emplace_back("X-Mme-Client-Info",
+	                     client_info && *client_info ? client_info : SID_XCODE_TOKEN_CLIENT_INFO);
+	headers.emplace_back("User-Agent",
+	                     user_agent && *user_agent ? user_agent : "akd/1.0");
+	headers.emplace_back("X-Apple-Client-App-Name", "Xcode");
+	headers.emplace_back("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode");
 	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
 	headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
+	headers.emplace_back("X-Apple-I-SRL-NO", "C02000000000");
 	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
 	headers.emplace_back("X-Apple-GS-Token", dev->token);
-	if (client_info && *client_info)
-		headers.emplace_back("X-Mme-Client-Info", client_info);
 	free(client_info);
 	free(user_agent);
 
 	plist_t anisette_headers = nullptr;
 	sid_error_t ae = sid_anisette_get_headers(dev->anisette, &anisette_headers);
 	if (ae != SID_E_SUCCESS) {
+		sid::verbose_log("dev-portal: %s failed to get anisette headers", action);
 		if (error) *error = "could not obtain anisette headers";
 		return false;
 	}
@@ -182,9 +190,20 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	HttpClient http;
 	http.set_timeout(30);
 	HttpResponse response;
-	if (!http.request("POST", url, headers, plist_to_string(body), &response, error))
+	const bool http_debug = getenv("SID_DEBUG_HTTP") != nullptr;
+	if (http_debug) {
+		fprintf(stderr, "developer request %s\n", action);
+		for (const auto &header : headers)
+			fprintf(stderr, "  %s: %s\n", header.first.c_str(), header.second.c_str());
+	}
+	if (!http.request("POST", url, headers, plist_to_string(body), &response, error)) {
+		sid::verbose_log("dev-portal: %s HTTP request failed: %s", action,
+		                 error && !error->empty() ? error->c_str() : "unknown");
 		return false;
+	}
+	if (http_debug) fprintf(stderr, "  response %d: %s\n", response.status, response.body.c_str());
 	if (response.status < 200 || response.status >= 300) {
+		sid::verbose_log("dev-portal: %s HTTP %ld", action, response.status);
 		if (error) *error = "developer portal returned HTTP " + std::to_string(response.status);
 		return false;
 	}
@@ -192,6 +211,7 @@ static bool qh_request(sid_developer_t *dev, const char *action, plist_t body,
 	if (!root) return false;
 
 	int64_t result_code = plist_integer(root, "resultCode", 0);
+	sid::verbose_log("dev-portal: %s done resultCode=%lld", action, static_cast<long long>(result_code));
 	if (result_code_out) *result_code_out = result_code;
 	/* Some responses nest resultCode inside; check top-level only. */
 	if (result_code != 0) {
@@ -302,6 +322,7 @@ extern "C" sid_error_t sid_developer_register_device(sid_developer_t *developer,
 
 static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std::string *error)
 {
+	sid::verbose_log("dev-portal: generating RSA-2048 key + CSR...");
 	RSA *rsa = RSA_new();
 	BIGNUM *e = BN_new();
 	BN_set_word(e, RSA_F4);
@@ -310,6 +331,7 @@ static bool generate_csr_and_key(std::string *csr_pem, std::string *key_pem, std
 		BN_free(e); RSA_free(rsa);
 		return false;
 	}
+	sid::verbose_log("dev-portal: RSA key generated");
 	EVP_PKEY *pkey = EVP_PKEY_new();
 	EVP_PKEY_assign_RSA(pkey, rsa);
 
@@ -521,6 +543,160 @@ static bool revoke_development_certificates(sid_developer_t *developer,
 	}
 	plist_free(response);
 	return revoked;
+}
+
+extern "C" sid_error_t sid_developer_list_certificates(
+                                                sid_developer_t *developer,
+                                                const char *team_id,
+                                                plist_t *certificates_out)
+{
+	if (!developer || !team_id || !*team_id || !certificates_out)
+		return sid_fail(SID_E_INVALID_ARG,
+		                "sid_developer_list_certificates: NULL argument");
+	*certificates_out = nullptr;
+
+	plist_t body = plist_new_dict();
+	plist_t response = nullptr;
+	std::string error;
+	if (!qh_request(developer, "ios/listAllDevelopmentCerts", body, team_id,
+	                &response, &error)) {
+		plist_free(body);
+		return sid_fail(SID_E_AUTH_FAILED, "%s",
+		                error.empty() ? "listAllDevelopmentCerts failed" : error.c_str());
+	}
+	plist_free(body);
+
+	plist_t certs = plist_dict_get_item(response, "certificates");
+	if (!certs) certs = plist_dict_get_item(response, "certRequests");
+	plist_t copy = certs ? plist_copy(certs) : plist_new_array();
+	plist_free(response);
+	*certificates_out = copy;
+	return SID_E_SUCCESS;
+}
+
+static bool services_delete_certificate(sid_developer_t *dev, const char *team_id,
+                                        const char *certificate_id, std::string *error)
+{
+	if (!dev || !team_id || !*team_id || !certificate_id || !*certificate_id) {
+		if (error) *error = "invalid argument";
+		return false;
+	}
+
+	char *client_info = nullptr;
+	char *user_agent = nullptr;
+	sid_anisette_get_client_info(dev->anisette, &client_info, &user_agent);
+
+	Headers headers;
+	headers.emplace_back("Content-Type", "application/vnd.api+json");
+	headers.emplace_back("Accept", "application/vnd.api+json");
+	headers.emplace_back("X-HTTP-Method-Override", "DELETE");
+	headers.emplace_back("Accept-Language", "en-us");
+	headers.emplace_back("Connection", "close");
+	headers.emplace_back("X-Mme-Client-Info",
+	                     client_info && *client_info ? client_info : SID_XCODE_TOKEN_CLIENT_INFO);
+	headers.emplace_back("User-Agent",
+	                     user_agent && *user_agent ? user_agent : "akd/1.0");
+	headers.emplace_back("X-Apple-Client-App-Name", "Xcode");
+	headers.emplace_back("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode");
+	headers.emplace_back("X-Apple-App-Info", "com.apple.gs.xcode.auth");
+	headers.emplace_back("X-Xcode-Version", "27.0 (27A5218g)");
+	headers.emplace_back("X-Apple-I-SRL-NO", "C02000000000");
+	headers.emplace_back("X-Apple-I-Identity-Id", dev->adsid);
+	headers.emplace_back("X-Apple-GS-Token", dev->token);
+	free(client_info);
+	free(user_agent);
+
+	plist_t anisette_headers = nullptr;
+	sid_error_t ae = sid_anisette_get_headers(dev->anisette, &anisette_headers);
+	if (ae != SID_E_SUCCESS) {
+		if (error) *error = "could not obtain anisette headers";
+		return false;
+	}
+	const char *keys[] = {"X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M",
+	                      "X-Apple-I-MD-RINFO", "X-Apple-I-MD-LU"};
+	for (const char *key : keys) {
+		plist_t item = plist_dict_get_item(anisette_headers, key);
+		if (item && plist_get_node_type(item) == PLIST_STRING) {
+			char *value = nullptr;
+			plist_get_string_val(item, &value);
+			if (value) headers.emplace_back(key, value);
+			free(value);
+		}
+	}
+	plist_free(anisette_headers);
+
+	std::string url = "https://developerservices2.apple.com/services/v1/certificates/" +
+	                  std::string(certificate_id);
+	std::string body = std::string("{\"urlEncodedQueryParams\":\"teamId=") + team_id + "\"}";
+	HttpClient http;
+	http.set_timeout(30);
+	HttpResponse response;
+	if (!http.request("POST", url, headers, body, &response, error)) {
+		sid::verbose_log("dev-portal: delete certificate HTTP request failed: %s",
+		                 error && !error->empty() ? error->c_str() : "unknown");
+		return false;
+	}
+	if (response.status < 200 || response.status >= 300) {
+		if (error) *error = "developer services returned HTTP " +
+		                    std::to_string(response.status) +
+		                    (response.body.empty() ? "" : ": " + response.body);
+		return false;
+	}
+	return true;
+}
+
+extern "C" sid_error_t sid_developer_revoke_certificate(
+                                                sid_developer_t *developer,
+                                                const char *team_id,
+                                                const char *serial_number)
+{
+	if (!developer || !team_id || !*team_id || !serial_number || !*serial_number)
+		return sid_fail(SID_E_INVALID_ARG,
+		                "sid_developer_revoke_certificate: NULL argument");
+
+	plist_t body = plist_new_dict();
+	plist_dict_set_item(body, "serialNumber", plist_new_string(serial_number));
+	plist_t response = nullptr;
+	std::string error;
+	int64_t result_code = 0;
+	bool revoked = qh_request(developer, "ios/revokeDevelopmentCert", body,
+	                          team_id, &response, &error, &result_code);
+	plist_free(body);
+	if (response) plist_free(response);
+	if (!revoked && result_code == 7252) {
+		/* Cross-platform "Apple Development" certificates (the kind Xcode
+		 * creates) are not accepted by the ios/ endpoint.  Delete them by
+		 * certificateId through the JSON:API instead. */
+		plist_t certs = nullptr;
+		if (sid_developer_list_certificates(developer, team_id, &certs) == SID_E_SUCCESS) {
+			std::string wanted(serial_number);
+			for (char &c : wanted) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+			uint32_t count = certs ? plist_array_get_size(certs) : 0;
+			for (uint32_t i = 0; i < count; i++) {
+				plist_t cert = plist_array_get_item(certs, i);
+				std::string serial = plist_string(cert, "serialNumber");
+				if (serial.empty()) serial = plist_string(cert, "serialNum");
+				std::string lower = serial;
+				for (char &c : lower) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+				if (lower != wanted) continue;
+				std::string certificate_id = plist_string(cert, "certificateId");
+				if (certificate_id.empty()) break;
+				std::string delete_error;
+				if (services_delete_certificate(developer, team_id,
+				                                certificate_id.c_str(), &delete_error)) {
+					if (certs) plist_free(certs);
+					return SID_E_SUCCESS;
+				}
+				if (!delete_error.empty()) error = delete_error;
+				break;
+			}
+			if (certs) plist_free(certs);
+		}
+	}
+	if (!revoked)
+		return sid_fail(SID_E_AUTH_FAILED, "%s",
+		                error.empty() ? "revokeDevelopmentCert failed" : error.c_str());
+	return SID_E_SUCCESS;
 }
 
 extern "C" sid_error_t sid_developer_create_certificate(sid_developer_t *developer,

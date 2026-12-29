@@ -476,6 +476,23 @@ bool ZBundle::SignNode(jvalue& jvNode)
 	return true;
 }
 
+static string transform_bundle_id(const string& strOldBundleId,
+                                   const string& strNewBundleId,
+                                   const string& strId) {
+    if (strId.empty() || strOldBundleId.empty() || strId == strNewBundleId) {
+        return strId;
+    }
+    if (strId.compare(0, strOldBundleId.size(), strOldBundleId) == 0) {
+        return strNewBundleId + strId.substr(strOldBundleId.size());
+    }
+    if (strId.compare(0, strNewBundleId.size(), strNewBundleId) == 0) {
+        return strId;
+    }
+    string result = strId;
+    ZUtil::StringReplace(result, strOldBundleId, strNewBundleId);
+    return result;
+}
+
 bool ZBundle::ModifyPluginsBundleId(const string& strOldBundleId, const string& strNewBundleId)
 {
 	vector<string> arrFolders;
@@ -497,14 +514,14 @@ bool ZBundle::ModifyPluginsBundleId(const string& strOldBundleId, const string& 
 
 		string strOldPIBundleID = jvInfo["CFBundleIdentifier"];
 		string strNewPIBundleID = strOldPIBundleID;
-		ZUtil::StringReplace(strNewPIBundleID, strOldBundleId, strNewBundleId);
+		strNewPIBundleID = transform_bundle_id(strOldBundleId, strNewBundleId, strOldPIBundleID);
 		jvInfo["CFBundleIdentifier"] = strNewPIBundleID;
 		ZLog::PrintV(">>> BundleId: \t%s -> %s, Plugin\n", strOldPIBundleID.c_str(), strNewPIBundleID.c_str());
 
 		if (jvInfo.has("WKCompanionAppBundleIdentifier")) {
 			string strOldWKCBundleID = jvInfo["WKCompanionAppBundleIdentifier"];
 			string strNewWKCBundleID = strOldWKCBundleID;
-			ZUtil::StringReplace(strNewWKCBundleID, strOldBundleId, strNewBundleId);
+			strNewWKCBundleID = transform_bundle_id(strOldBundleId, strNewBundleId, strOldWKCBundleID);
 			jvInfo["WKCompanionAppBundleIdentifier"] = strNewWKCBundleID;
 			ZLog::PrintV(">>> BundleId: \t%s -> %s, Plugin-WKCompanionAppBundleIdentifier\n", strOldWKCBundleID.c_str(), strNewWKCBundleID.c_str());
 		}
@@ -514,7 +531,7 @@ bool ZBundle::ModifyPluginsBundleId(const string& strOldBundleId, const string& 
 				if (jvInfo["NSExtension"]["NSExtensionAttributes"].has("WKAppBundleIdentifier")) {
 					string strOldWKBundleID = jvInfo["NSExtension"]["NSExtensionAttributes"]["WKAppBundleIdentifier"];
 					string strNewWKBundleID = strOldWKBundleID;
-					ZUtil::StringReplace(strNewWKBundleID, strOldBundleId, strNewBundleId);
+					strNewWKBundleID = transform_bundle_id(strOldBundleId, strNewBundleId, strOldWKBundleID);
 					jvInfo["NSExtension"]["NSExtensionAttributes"]["WKAppBundleIdentifier"] = strNewWKBundleID;
 					ZLog::PrintV(">>> BundleId: \t%s -> %s, NSExtension-NSExtensionAttributes-WKAppBundleIdentifier\n", strOldWKBundleID.c_str(), strNewWKBundleID.c_str());
 				}
