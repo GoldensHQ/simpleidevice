@@ -1,0 +1,16 @@
+[package]
+name = "simpleidevice"
+version = "1.5.0"
+authors = ["awesomenull-dev <idrustamgames@gmail.com>"]
+edition = "2021"
+description = "Rust FFI bindings to the simpleidevice high-level C API"
+license = "LGPL-2.1-or-later"
+repository = "https://github.com/GoldensHQ/simpleidevice"
+readme = "README.md"
+keywords = ["idevice", "libimobiledevice", "ffi", "ios"]
+categories = ["external-ffi-bindings", "os"]
+links = "simpleidevice-1.0"
+
+[build-dependencies]
+bindgen = "0.73"
+pkg-config = "0.3"

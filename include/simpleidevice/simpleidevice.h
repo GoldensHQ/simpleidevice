@@ -17,6 +17,12 @@
 #include <simpleidevice/house_arrest.h>
 #include <simpleidevice/diagnostics.h>
 #include <simpleidevice/mobileconfig.h>
+#include <simpleidevice/restore.h>
+#include <simpleidevice/file_relay.h>
+#include <simpleidevice/mobileactivation.h>
+#include <simpleidevice/companion_proxy.h>
+#include <simpleidevice/preboard.h>
+#include <simpleidevice/reverse_proxy.h>
 #include <simpleidevice/springboard.h>
 #include <simpleidevice/screenshot.h>
 #include <simpleidevice/syslog.h>

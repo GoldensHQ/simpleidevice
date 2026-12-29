@@ -866,6 +866,200 @@ class DebugserverService(_Service):
         )
 
 
+class RestoreService(_Service):
+    """``com.apple.mobile.restored``: firmware restore protocol."""
+
+    _free = "sid_restore_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_restore_new(device.handle, ctypes.byref(self._handle)))
+
+    def query_type(self) -> tuple[str, int]:
+        raw = ctypes.c_char_p()
+        version = c_uint64()
+        errors.check(
+            lib().sid_restore_query_type(
+                self.handle, ctypes.byref(raw), ctypes.byref(version)
+            )
+        )
+        try:
+            return (raw.value.decode("utf-8", "replace") if raw.value else "", int(version.value))
+        finally:
+            if raw.value:
+                lib().sid_free(raw)
+
+    def query_value(self, key: str) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_restore_query_value(
+                self.handle, key.encode("utf-8"), ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def send(self, value: Any) -> None:
+        with from_python(value) as owner:
+            errors.check(lib().sid_restore_send(self.handle, owner.node))
+
+    def receive(self) -> Any:
+        node = c_plist()
+        errors.check(lib().sid_restore_receive(self.handle, ctypes.byref(node)))
+        return to_python(node)
+
+    def start_restore(self, options: Any, version: int) -> None:
+        with from_python(options) as owner:
+            errors.check(
+                lib().sid_restore_start_restore(self.handle, owner.node, int(version))
+            )
+
+    def reboot(self) -> None:
+        errors.check(lib().sid_restore_reboot(self.handle))
+
+    def goodbye(self) -> None:
+        errors.check(lib().sid_restore_goodbye(self.handle))
+
+
+class FileRelayService(_Service):
+    """``com.apple.mobile.file_relay``."""
+
+    _free = "sid_file_relay_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_file_relay_new(device.handle, ctypes.byref(self._handle)))
+
+    def request_sources(self, sources: list[str], timeout_ms: int = 0) -> int:
+        from .._plist import string_array
+
+        array = string_array(sources)
+        connection = ctypes.c_void_p()
+        errors.check(
+            lib().sid_file_relay_request_sources(
+                self.handle, array, ctypes.byref(connection), int(timeout_ms)
+            )
+        )
+        del array
+        return int(connection.value or 0)
+
+
+class MobileactivationService(_Service):
+    """``com.apple.mobileactivation``."""
+
+    _free = "sid_mobileactivation_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(
+            lib().sid_mobileactivation_new(device.handle, ctypes.byref(self._handle))
+        )
+
+    def get_activation_state(self) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_mobileactivation_get_activation_state(
+                self.handle, ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def create_activation_session_info(self) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_mobileactivation_create_activation_session_info(
+                self.handle, ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def create_activation_info(self) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_mobileactivation_create_activation_info(
+                self.handle, ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def activate(self, activation_record: Any) -> None:
+        with from_python(activation_record) as owner:
+            errors.check(
+                lib().sid_mobileactivation_activate(self.handle, owner.node)
+            )
+
+    def deactivate(self) -> None:
+        errors.check(lib().sid_mobileactivation_deactivate(self.handle))
+
+
+class CompanionProxyService(_Service):
+    """``com.apple.companion_proxy``."""
+
+    _free = "sid_companion_proxy_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(
+            lib().sid_companion_proxy_new(device.handle, ctypes.byref(self._handle))
+        )
+
+    def get_device_registry(self) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_companion_proxy_get_device_registry(
+                self.handle, ctypes.byref(node)
+            )
+        )
+        return to_python(node)
+
+    def get_value_from_registry(
+        self, companion_udid: str, key: str
+    ) -> Any:
+        node = c_plist()
+        errors.check(
+            lib().sid_companion_proxy_get_value_from_registry(
+                self.handle,
+                companion_udid.encode("utf-8"),
+                key.encode("utf-8"),
+                ctypes.byref(node),
+            )
+        )
+        return to_python(node)
+
+
+class PreboardService(_Service):
+    """``com.apple.preboard``."""
+
+    _free = "sid_preboard_free"
+
+    def _open(self, device: Any) -> None:
+        errors.check(lib().sid_preboard_new(device.handle, ctypes.byref(self._handle)))
+
+    def create_stashbag(self, manifest: Any) -> None:
+        with from_python(manifest) as owner:
+            errors.check(
+                lib().sid_preboard_create_stashbag(self.handle, owner.node)
+            )
+
+    def commit_stashbag(self, manifest: Any) -> None:
+        with from_python(manifest) as owner:
+            errors.check(
+                lib().sid_preboard_commit_stashbag(self.handle, owner.node)
+            )
+
+
+class ReverseProxyService:
+    """Reverse proxy helper (process-wide)."""
+
+    def __init__(self, device: Any):
+        self.device = device
+
+    @staticmethod
+    def start(device: Any, port: int = 0) -> None:
+        errors.check(
+            lib().sid_reverse_proxy_start(device.handle, int(port))
+        )
+
+    @staticmethod
+    def stop() -> None:
+        errors.check(lib().sid_reverse_proxy_stop())
+
+
 __all__ = [
     "DebugserverService",
     "DiagnosticsService",

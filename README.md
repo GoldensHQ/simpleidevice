@@ -9,7 +9,7 @@ tools, and adds two layers on top of them:
 
 - A **high-level C API** (`simpleidevice/...`) with a single error space,
   thread-local last error, and upstream error mappers, exposed through
-  `simpleidevice-1.0.pc` (it rides the existing `libimobiledevice-1.0` dylib).
+  `simpleidevice-1.0.pc` (it ships the `simpleidevice-1.0` dylib).
 - An in-process **backup/restore engine** (`sid_backup2_run`) with log,
   progress and cancel callbacks, so `idevicebackup2` is now a thin front-end
   over it.
@@ -106,13 +106,11 @@ NOTE: [libtatsu](https://github.com/libimobiledevice/libtatsu) (and thus
 `libtatsu-dev`) is a new library that was just published recently, you have to
 [build it from source](https://github.com/libimobiledevice/libtatsu?tab=readme-ov-file#building).
 
-If you want to optionally build the documentation or the legacy Cython bindings
-use:
+If you want to optionally build the documentation use:
 
 ```shell
 sudo apt-get install \
-	doxygen \
-	cython
+	doxygen
 ```
 
 Then clone the actual project repository:
@@ -158,7 +156,7 @@ MbedTLS headers and `mbedtls_LIBDIR` to set the library path. Optionally,
 
 ### Python package
 
-The Python package lives in `python/`. It loads `libimobiledevice-1.0` (the
+The Python package lives in `python/`. It loads `simpleidevice-1.0` (the
 simpleidevice build) at runtime, so build and install the C library first (or
 point `SIMPLEIDEVICE_LIBRARY` at a built copy).
 
@@ -170,7 +168,7 @@ pip install -e .
 If the library is not on the default search path, point at it:
 
 ```shell
-SIMPLEIDEVICE_LIBRARY=/path/to/libimobiledevice-1.0.dylib pip install -e .
+SIMPLEIDEVICE_LIBRARY=/path/to/libsimpleidevice-1.0.dylib pip install -e .
 ```
 
 ## Usage

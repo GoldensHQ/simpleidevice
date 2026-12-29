@@ -54,9 +54,6 @@
 /* Have PTHREAD_PRIO_INHERIT. */
 #undef HAVE_PTHREAD_PRIO_INHERIT
 
-/* If available, contains the Python version number currently in use. */
-#undef HAVE_PYTHON
-
 /* Define if readline library is available */
 #undef HAVE_READLINE
 
@@ -132,7 +129,7 @@
 /* Define to the version of this package. */
 #undef PACKAGE_VERSION
 
-/* Define to necessary symbol if this constant uses a non-standard name on
+/* Define to necessary symbol if this constant uses a non-standard name on
    your system. */
 #undef PTHREAD_CREATE_JOINABLE
 

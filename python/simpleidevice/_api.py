@@ -619,6 +619,93 @@ def bind() -> None:
     lib.sid_misagent_status.restype = c_int
     lib.sid_misagent_status.argtypes = [c_handle]
 
+    # --- restore ----------------------------------------------------------
+    lib.sid_restore_new.restype = c_error
+    lib.sid_restore_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_restore_free.restype = None
+    lib.sid_restore_free.argtypes = [c_handle]
+    lib.sid_restore_query_type.restype = c_error
+    lib.sid_restore_query_type.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(c_uint64),
+    ]
+    lib.sid_restore_query_value.restype = c_error
+    lib.sid_restore_query_value.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_restore_send.restype = c_error
+    lib.sid_restore_send.argtypes = [c_handle, c_plist]
+    lib.sid_restore_receive.restype = c_error
+    lib.sid_restore_receive.argtypes = [c_handle, ctypes.POINTER(c_plist)]
+    lib.sid_restore_start_restore.restype = c_error
+    lib.sid_restore_start_restore.argtypes = [c_handle, c_plist, c_uint64]
+    lib.sid_restore_reboot.restype = c_error
+    lib.sid_restore_reboot.argtypes = [c_handle]
+    lib.sid_restore_goodbye.restype = c_error
+    lib.sid_restore_goodbye.argtypes = [c_handle]
+
+    # --- file_relay -------------------------------------------------------
+    lib.sid_file_relay_new.restype = c_error
+    lib.sid_file_relay_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_file_relay_free.restype = None
+    lib.sid_file_relay_free.argtypes = [c_handle]
+    lib.sid_file_relay_request_sources.restype = c_error
+    lib.sid_file_relay_request_sources.argtypes = [
+        c_handle, ctypes.POINTER(ctypes.c_char_p),
+        ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint,
+    ]
+
+    # --- mobileactivation -------------------------------------------------
+    lib.sid_mobileactivation_new.restype = c_error
+    lib.sid_mobileactivation_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_mobileactivation_free.restype = None
+    lib.sid_mobileactivation_free.argtypes = [c_handle]
+    lib.sid_mobileactivation_get_activation_state.restype = c_error
+    lib.sid_mobileactivation_get_activation_state.argtypes = [
+        c_handle, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mobileactivation_create_activation_session_info.restype = c_error
+    lib.sid_mobileactivation_create_activation_session_info.argtypes = [
+        c_handle, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mobileactivation_create_activation_info.restype = c_error
+    lib.sid_mobileactivation_create_activation_info.argtypes = [
+        c_handle, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_mobileactivation_activate.restype = c_error
+    lib.sid_mobileactivation_activate.argtypes = [c_handle, c_plist]
+    lib.sid_mobileactivation_deactivate.restype = c_error
+    lib.sid_mobileactivation_deactivate.argtypes = [c_handle]
+
+    # --- companion_proxy --------------------------------------------------
+    lib.sid_companion_proxy_new.restype = c_error
+    lib.sid_companion_proxy_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_companion_proxy_free.restype = None
+    lib.sid_companion_proxy_free.argtypes = [c_handle]
+    lib.sid_companion_proxy_get_device_registry.restype = c_error
+    lib.sid_companion_proxy_get_device_registry.argtypes = [
+        c_handle, ctypes.POINTER(c_plist),
+    ]
+    lib.sid_companion_proxy_get_value_from_registry.restype = c_error
+    lib.sid_companion_proxy_get_value_from_registry.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(c_plist),
+    ]
+
+    # --- preboard ---------------------------------------------------------
+    lib.sid_preboard_new.restype = c_error
+    lib.sid_preboard_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]
+    lib.sid_preboard_free.restype = None
+    lib.sid_preboard_free.argtypes = [c_handle]
+    lib.sid_preboard_create_stashbag.restype = c_error
+    lib.sid_preboard_create_stashbag.argtypes = [c_handle, c_plist]
+    lib.sid_preboard_commit_stashbag.restype = c_error
+    lib.sid_preboard_commit_stashbag.argtypes = [c_handle, c_plist]
+
+    # --- reverse_proxy ----------------------------------------------------
+    lib.sid_reverse_proxy_start.restype = c_error
+    lib.sid_reverse_proxy_start.argtypes = [c_handle, ctypes.c_int]
+    lib.sid_reverse_proxy_stop.restype = c_error
+    lib.sid_reverse_proxy_stop.argtypes = []
+
     # --- mobile image mounter ---------------------------------------------
     lib.sid_mounter_new.restype = c_error
     lib.sid_mounter_new.argtypes = [c_handle, ctypes.POINTER(c_handle)]

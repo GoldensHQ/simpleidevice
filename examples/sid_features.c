@@ -7,7 +7,7 @@
  * Build (from the project root):
  *   clang -o build/sid_features examples/sid_features.c \
  *       -I include -I /opt/local/include \
- *       -L build/src/.libs -limobiledevice-1.0 \
+ *       -L build/src/.libs -lsimpleidevice-1.0 \
  *       -L /opt/local/lib -lplist-2.0
  *
  * Run:

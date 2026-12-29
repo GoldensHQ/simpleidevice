@@ -72,3 +72,6 @@ TAGS
 !/tools/*.c
 !/tools/Makefile.am
 !/tools/Makefile.in
+
+# === Rust ===
+/rust/target/

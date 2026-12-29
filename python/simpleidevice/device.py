@@ -425,6 +425,31 @@ class Device:
 
         return self._track(Mobilebackup2Service(self))
 
+    def restore(self):
+        from .services import RestoreService
+
+        return self._track(RestoreService(self))
+
+    def file_relay(self):
+        from .services import FileRelayService
+
+        return self._track(FileRelayService(self))
+
+    def mobileactivation(self):
+        from .services import MobileactivationService
+
+        return self._track(MobileactivationService(self))
+
+    def companion_proxy(self):
+        from .services import CompanionProxyService
+
+        return self._track(CompanionProxyService(self))
+
+    def preboard(self):
+        from .services import PreboardService
+
+        return self._track(PreboardService(self))
+
 
 # pymobiledevice3 calls the same object LockdownClient.
 LockdownClient = Device

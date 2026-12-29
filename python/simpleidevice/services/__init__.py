@@ -15,7 +15,15 @@ from .notification_proxy import NotificationProxyService
 from .screenshot import ScreenshotService
 from .springboard import SpringBoardService, SpringBoardServicesService
 from .syslog import SyslogService
-from .impl import _Service
+from .impl import (
+    _Service,
+    CompanionProxyService,
+    FileRelayService,
+    MobileactivationService,
+    PreboardService,
+    RestoreService,
+    ReverseProxyService,
+)
 
 __all__ = [
     "AfcError",
@@ -26,7 +34,13 @@ __all__ = [
     "HeartbeatService",
     "HouseArrestService",
     "InstallationProxyService",
+    "CompanionProxyService",
+    "FileRelayService",
     "MisagentService",
+    "MobileactivationService",
+    "PreboardService",
+    "RestoreService",
+    "ReverseProxyService",
     "MobileConfigService",
     "MobileImageMounterService",
     "MounterService",

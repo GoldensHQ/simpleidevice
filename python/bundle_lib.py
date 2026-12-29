@@ -34,7 +34,7 @@ else:
     libdir = prefix / "lib"
     exts = (".so", ".so.1", ".so.1.0")
 
-names = ("imobiledevice", "plist")
+names = ("simpleidevice", "plist")
 DEST.mkdir(parents=True, exist_ok=True)
 copied = 0
 for libname in names:

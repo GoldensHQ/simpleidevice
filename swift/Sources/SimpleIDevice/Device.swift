@@ -264,6 +264,26 @@ public final class Device {
     public func debugserver(serviceName: String) throws -> DebugserverService {
         try track(DebugserverService(device: self, serviceName: serviceName))
     }
+
+    public func restore() throws -> RestoreService {
+        try track(RestoreService(device: self))
+    }
+
+    public func fileRelay() throws -> FileRelayService {
+        try track(FileRelayService(device: self))
+    }
+
+    public func mobileactivation() throws -> MobileactivationService {
+        try track(MobileactivationService(device: self))
+    }
+
+    public func companionProxy() throws -> CompanionProxyService {
+        try track(CompanionProxyService(device: self))
+    }
+
+    public func preboard() throws -> PreboardService {
+        try track(PreboardService(device: self))
+    }
 }
 
 /// Alias for callers used to pymobiledevice3's name.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simpleidevice"
-version = "1.4.1"
+version = "1.5.0"
 description = "pymobiledevice3-shaped Python API over the simpleidevice libimobiledevice fork"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,4 +28,4 @@ where = ["."]
 include = ["simpleidevice*"]
 
 [tool.setuptools.package-data]
-simpleidevice = ["_lib/*", "_lib/**/*", "etc/**/*"]
+simpleidevice = ["_lib/*", "_lib/**/*", "etc/**/*", "py.typed"]

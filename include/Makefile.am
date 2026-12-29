@@ -50,6 +50,12 @@ nobase_include_HEADERS = \
 	simpleidevice/tunnel.h \
 	simpleidevice/backup2.h \
 	simpleidevice/mobileconfig.h \
+	simpleidevice/restore.h \
+	simpleidevice/file_relay.h \
+	simpleidevice/mobileactivation.h \
+	simpleidevice/companion_proxy.h \
+	simpleidevice/preboard.h \
+	simpleidevice/reverse_proxy.h \
 	simpleidevice/apple_id.h \
 	simpleidevice/keyring.h \
 	simpleidevice/developer.h \

@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  python:
+    name: Build and publish Python package
+    uses: ./.github/workflows/publish-pypi.yml
+    secrets: inherit
+
+  cargo:
+    name: Publish Rust crate to crates.io
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config autoconf automake libtool \
+            libssl-dev libcurl4-openssl-dev git
+
+      - name: Build dependencies
+        run: |
+          build_dep() {
+            git clone --depth 1 "$1" "/tmp/$2"
+            cd "/tmp/$2"
+            autoreconf -fi
+            ./configure --prefix=/usr/local
+            make -j$(nproc)
+            sudo make install
+          }
+          build_dep https://github.com/libimobiledevice/libplist.git libplist
+          build_dep https://github.com/libimobiledevice/libimobiledevice-glue.git libimobiledevice-glue
+          build_dep https://github.com/libimobiledevice/libusbmuxd.git libusbmuxd
+          build_dep https://github.com/libimobiledevice/libtatsu.git libtatsu
+          sudo ldconfig
+          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> $GITHUB_ENV
+
+      - name: Build C library
+        run: |
+          autoreconf -fi
+          ./configure --prefix=/usr/local
+          make -j$(nproc)
+          sudo make install
+          sudo ldconfig
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Publish crate
+        working-directory: rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          SIMPLEIDEVICE_LIBRARY_DIR: /usr/local/lib
+        run: cargo publish --token "$CARGO_REGISTRY_TOKEN"
+
+  github-release:
+    name: Create GitHub release
+    needs: [python, cargo]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**
+          generate_release_notes: true

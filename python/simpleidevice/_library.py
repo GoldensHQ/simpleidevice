@@ -1,4 +1,4 @@
-"""Loading ``libimobiledevice`` (the simpleidevice build) and libplist.
+"""Loading ``simpleidevice`` and libplist.
 
 The C API is exported from the same dylib/DLL as libimobiledevice, so a
 consumer only needs one library on the search path.  Resolution order:
@@ -82,6 +82,8 @@ def _search_dirs() -> list[Path]:
     # in-tree must not require an install or an environment variable.
     repo = here.parent.parent
     dirs += [
+        repo / "src" / ".libs",
+        repo / "src",
         repo / "build" / "src" / ".libs",
         repo / "build" / "src",
         repo / "build" / "include",
@@ -160,7 +162,7 @@ def library() -> ctypes.CDLL:
     """The simpleidevice ``sid_*`` library, loaded once."""
     global _library
     if _library is None:
-        _library = _load("imobiledevice-1.0", LIBRARY_ENV, "libimobiledevice",
+        _library = _load("simpleidevice-1.0", LIBRARY_ENV, "simpleidevice",
                      "sid_version")
     return _library
 

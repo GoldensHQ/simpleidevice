@@ -2,6 +2,7 @@ name: Publish Python package to PyPI
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

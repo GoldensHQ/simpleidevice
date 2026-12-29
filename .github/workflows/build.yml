@@ -100,7 +100,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lib-manylinux_2_34_x86_64
-          path: /usr/local/lib/libimobiledevice*
+          path: /usr/local/lib/libsimpleidevice*
 
   build:
     name: Build (${{ matrix.os }})
@@ -351,11 +351,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lib-${{ matrix.os }}
-          path: /usr/local/lib/libimobiledevice*
+          path: /usr/local/lib/libsimpleidevice*
 
       - name: Upload library (Windows)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: lib-windows
-          path: C:/msys64/ucrt64/bin/libimobiledevice*.dll
+          path: C:/msys64/ucrt64/bin/libsimpleidevice*.dll

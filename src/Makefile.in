@@ -100,11 +100,8 @@ host_triplet = @host@
 @WIN32_TRUE@am__append_7 = -lole32 -lws2_32 -lgdi32
 subdir = src
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
-am__aclocal_m4_deps = $(top_srcdir)/m4/ac_pkg_cython.m4 \
-	$(top_srcdir)/m4/as-compiler-flag.m4 \
-	$(top_srcdir)/m4/ax_pthread.m4 \
-	$(top_srcdir)/m4/ax_python_devel.m4 \
-	$(top_srcdir)/m4/cython_python.m4 $(top_srcdir)/m4/libtool.m4 \
+am__aclocal_m4_deps = $(top_srcdir)/m4/as-compiler-flag.m4 \
+	$(top_srcdir)/m4/ax_pthread.m4 $(top_srcdir)/m4/libtool.m4 \
 	$(top_srcdir)/m4/ltoptions.m4 $(top_srcdir)/m4/ltsugar.m4 \
 	$(top_srcdir)/m4/ltversion.m4 $(top_srcdir)/m4/lt~obsolete.m4 \
 	$(top_srcdir)/configure.ac
@@ -113,7 +110,7 @@ am__configure_deps = $(am__aclocal_m4_deps) $(CONFIGURE_DEPENDENCIES) \
 DIST_COMMON = $(srcdir)/Makefile.am $(am__DIST_COMMON)
 mkinstalldirs = $(install_sh) -d
 CONFIG_HEADER = $(top_builddir)/config.h
-CONFIG_CLEAN_FILES = libimobiledevice-1.0.pc simpleidevice-1.0.pc
+CONFIG_CLEAN_FILES = simpleidevice-1.0.pc
 CONFIG_CLEAN_VPATH_FILES =
 am__vpath_adj_setup = srcdirstrip=`echo "$(srcdir)" | sed 's|.|.|g'`;
 am__vpath_adj = case $$p in \
@@ -143,7 +140,7 @@ am__uninstall_files_from_dir = { \
   }
 am__installdirs = "$(DESTDIR)$(libdir)" "$(DESTDIR)$(pkgconfigdir)"
 LTLIBRARIES = $(lib_LTLIBRARIES)
-am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
+am_libsimpleidevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	property_list_service.lo device_link_service.lo lockdown.lo \
 	lockdown-cu.lo crypto-common.lo afc.lo file_relay.lo \
 	notification_proxy.lo installation_proxy.lo sbservices.lo \
@@ -156,26 +153,28 @@ am_libimobiledevice_1_0_la_OBJECTS = idevice.lo service.lo \
 	sid_afc.lo sid_installation_proxy.lo sid_house_arrest.lo \
 	sid_diagnostics.lo sid_mobileconfig.lo sid_springboard.lo \
 	sid_screenshot.lo sid_syslog.lo sid_notification_proxy.lo \
-	sid_misagent.lo sid_mounter.lo sid_heartbeat.lo \
+	sid_misagent.lo sid_restore.lo sid_file_relay.lo \
+	sid_mobileactivation.lo sid_companion_proxy.lo sid_preboard.lo \
+	sid_reverse_proxy.lo sid_mounter.lo sid_heartbeat.lo \
 	sid_debugserver.lo sid_crypto.lo sid_pairing.lo sid_log.lo \
 	sid_stream.lo sid_wirejson.lo sid_tcpstack.lo sid_tunnel.lo \
 	sid_srp6a.lo sid_rppair.lo sid_xpc.lo sid_rsd.lo sid_zsign.lo \
 	sid_json.lo sid_http.lo sid_srp.lo sid_apple_id.lo \
 	sid_keyring.lo sid_developer.lo
-libimobiledevice_1_0_la_OBJECTS =  \
-	$(am_libimobiledevice_1_0_la_OBJECTS)
+libsimpleidevice_1_0_la_OBJECTS =  \
+	$(am_libsimpleidevice_1_0_la_OBJECTS)
 AM_V_lt = $(am__v_lt_@AM_V@)
 am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
 am__v_lt_0 = --silent
 am__v_lt_1 = 
-libimobiledevice_1_0_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX \
+libsimpleidevice_1_0_la_LINK = $(LIBTOOL) $(AM_V_lt) --tag=CXX \
 	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CXXLD) \
-	$(AM_CXXFLAGS) $(CXXFLAGS) $(libimobiledevice_1_0_la_LDFLAGS) \
+	$(AM_CXXFLAGS) $(CXXFLAGS) $(libsimpleidevice_1_0_la_LDFLAGS) \
 	$(LDFLAGS) -o $@
 am__DEPENDENCIES_1 =
 @HAVE_KEYRING_LIBSECRET_TRUE@am__DEPENDENCIES_2 =  \
 @HAVE_KEYRING_LIBSECRET_TRUE@	$(am__DEPENDENCIES_1)
-libimobiledevice_1_0_la_DEPENDENCIES =  \
+libsimpleidevice_1_0_la_DEPENDENCIES =  \
 	$(top_builddir)/common/libinternalcommon.la \
 	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
 	$(am__DEPENDENCIES_2) $(am__DEPENDENCIES_1) \
@@ -212,24 +211,29 @@ am__depfiles_remade = ./$(DEPDIR)/afc.Plo ./$(DEPDIR)/backup2.Plo \
 	./$(DEPDIR)/restore.Plo ./$(DEPDIR)/reverse_proxy.Plo \
 	./$(DEPDIR)/sbservices.Plo ./$(DEPDIR)/screenshotr.Plo \
 	./$(DEPDIR)/service.Plo ./$(DEPDIR)/sid_afc.Plo \
-	./$(DEPDIR)/sid_apple_id.Plo ./$(DEPDIR)/sid_crypto.Plo \
+	./$(DEPDIR)/sid_apple_id.Plo \
+	./$(DEPDIR)/sid_companion_proxy.Plo ./$(DEPDIR)/sid_crypto.Plo \
 	./$(DEPDIR)/sid_debugserver.Plo ./$(DEPDIR)/sid_developer.Plo \
 	./$(DEPDIR)/sid_device.Plo ./$(DEPDIR)/sid_diagnostics.Plo \
-	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_heartbeat.Plo \
-	./$(DEPDIR)/sid_house_arrest.Plo ./$(DEPDIR)/sid_http.Plo \
+	./$(DEPDIR)/sid_error.Plo ./$(DEPDIR)/sid_file_relay.Plo \
+	./$(DEPDIR)/sid_heartbeat.Plo ./$(DEPDIR)/sid_house_arrest.Plo \
+	./$(DEPDIR)/sid_http.Plo \
 	./$(DEPDIR)/sid_installation_proxy.Plo \
 	./$(DEPDIR)/sid_json.Plo ./$(DEPDIR)/sid_keyring.Plo \
 	./$(DEPDIR)/sid_log.Plo ./$(DEPDIR)/sid_misagent.Plo \
+	./$(DEPDIR)/sid_mobileactivation.Plo \
 	./$(DEPDIR)/sid_mobileconfig.Plo ./$(DEPDIR)/sid_mounter.Plo \
 	./$(DEPDIR)/sid_notification_proxy.Plo \
-	./$(DEPDIR)/sid_pairing.Plo ./$(DEPDIR)/sid_rppair.Plo \
-	./$(DEPDIR)/sid_rsd.Plo ./$(DEPDIR)/sid_screenshot.Plo \
-	./$(DEPDIR)/sid_springboard.Plo ./$(DEPDIR)/sid_srp.Plo \
-	./$(DEPDIR)/sid_srp6a.Plo ./$(DEPDIR)/sid_stream.Plo \
-	./$(DEPDIR)/sid_syslog.Plo ./$(DEPDIR)/sid_tcpstack.Plo \
-	./$(DEPDIR)/sid_tunnel.Plo ./$(DEPDIR)/sid_wirejson.Plo \
-	./$(DEPDIR)/sid_xpc.Plo ./$(DEPDIR)/sid_zsign.Plo \
-	./$(DEPDIR)/syslog_relay.Plo ./$(DEPDIR)/webinspector.Plo
+	./$(DEPDIR)/sid_pairing.Plo ./$(DEPDIR)/sid_preboard.Plo \
+	./$(DEPDIR)/sid_restore.Plo ./$(DEPDIR)/sid_reverse_proxy.Plo \
+	./$(DEPDIR)/sid_rppair.Plo ./$(DEPDIR)/sid_rsd.Plo \
+	./$(DEPDIR)/sid_screenshot.Plo ./$(DEPDIR)/sid_springboard.Plo \
+	./$(DEPDIR)/sid_srp.Plo ./$(DEPDIR)/sid_srp6a.Plo \
+	./$(DEPDIR)/sid_stream.Plo ./$(DEPDIR)/sid_syslog.Plo \
+	./$(DEPDIR)/sid_tcpstack.Plo ./$(DEPDIR)/sid_tunnel.Plo \
+	./$(DEPDIR)/sid_wirejson.Plo ./$(DEPDIR)/sid_xpc.Plo \
+	./$(DEPDIR)/sid_zsign.Plo ./$(DEPDIR)/syslog_relay.Plo \
+	./$(DEPDIR)/webinspector.Plo
 am__mv = mv -f
 AM_JOBSERVER_no =
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
@@ -268,8 +272,8 @@ AM_V_CXXLD = $(am__v_CXXLD_@AM_V@)
 am__v_CXXLD_ = $(am__v_CXXLD_@AM_DEFAULT_V@)
 am__v_CXXLD_0 = @echo "  CXXLD   " $@;
 am__v_CXXLD_1 = 
-SOURCES = $(libimobiledevice_1_0_la_SOURCES)
-DIST_SOURCES = $(libimobiledevice_1_0_la_SOURCES)
+SOURCES = $(libsimpleidevice_1_0_la_SOURCES)
+DIST_SOURCES = $(libsimpleidevice_1_0_la_SOURCES)
 am__can_run_installinfo = \
   case $$AM_UPDATE_INFO_DIR in \
     n|no|NO) false;; \
@@ -294,7 +298,6 @@ am__define_uniq_tagged_files = \
     if test -f "$$i"; then echo $$i; else echo $(srcdir)/$$i; fi; \
   done | $(am__uniquify_input)`
 am__DIST_COMMON = $(srcdir)/Makefile.in \
-	$(srcdir)/libimobiledevice-1.0.pc.in \
 	$(srcdir)/simpleidevice-1.0.pc.in $(top_srcdir)/depcomp
 DISTFILES = $(DIST_COMMON) $(DIST_SOURCES) $(TEXINFOS) $(EXTRA_DIST)
 am__distfiles_out = 
@@ -320,13 +323,6 @@ CXXCPP = @CXXCPP@
 CXXDEPMODE = @CXXDEPMODE@
 CXXFLAGS = @CXXFLAGS@
 CYGPATH_W = @CYGPATH_W@
-CYTHON = @CYTHON@
-CYTHON_CFLAGS = @CYTHON_CFLAGS@
-CYTHON_LIB = @CYTHON_LIB@
-CYTHON_PLIST_INCLUDE_DIR = @CYTHON_PLIST_INCLUDE_DIR@
-CYTHON_PYTHON_CPPFLAGS = @CYTHON_PYTHON_CPPFLAGS@
-CYTHON_PYTHON_OPT = @CYTHON_PYTHON_OPT@
-CYTHON_SUB = @CYTHON_SUB@
 DEFS = @DEFS@
 DEPDIR = @DEPDIR@
 DLLTOOL = @DLLTOOL@
@@ -384,17 +380,6 @@ PTHREAD_CC = @PTHREAD_CC@
 PTHREAD_CFLAGS = @PTHREAD_CFLAGS@
 PTHREAD_CXX = @PTHREAD_CXX@
 PTHREAD_LIBS = @PTHREAD_LIBS@
-PYTHON = @PYTHON@
-PYTHON_CPPFLAGS = @PYTHON_CPPFLAGS@
-PYTHON_EXEC_PREFIX = @PYTHON_EXEC_PREFIX@
-PYTHON_EXTRA_LDFLAGS = @PYTHON_EXTRA_LDFLAGS@
-PYTHON_EXTRA_LIBS = @PYTHON_EXTRA_LIBS@
-PYTHON_LIBS = @PYTHON_LIBS@
-PYTHON_PLATFORM = @PYTHON_PLATFORM@
-PYTHON_PLATFORM_SITE_PKG = @PYTHON_PLATFORM_SITE_PKG@
-PYTHON_PREFIX = @PYTHON_PREFIX@
-PYTHON_SITE_PKG = @PYTHON_SITE_PKG@
-PYTHON_VERSION = @PYTHON_VERSION@
 RANLIB = @RANLIB@
 SED = @SED@
 SET_MAKE = @SET_MAKE@
@@ -470,13 +455,9 @@ oldincludedir = @oldincludedir@
 openssl_CFLAGS = @openssl_CFLAGS@
 openssl_LIBS = @openssl_LIBS@
 pdfdir = @pdfdir@
-pkgpyexecdir = @pkgpyexecdir@
-pkgpythondir = @pkgpythondir@
 prefix = @prefix@
 program_transform_name = @program_transform_name@
 psdir = @psdir@
-pyexecdir = @pyexecdir@
-pythondir = @pythondir@
 readline_CFLAGS = @readline_CFLAGS@
 readline_LIBS = @readline_LIBS@
 runstatedir = @runstatedir@
@@ -524,15 +505,15 @@ AM_LDFLAGS = \
 	$(libcurl_LIBS) \
 	$(limd_glue_LIBS)
 
-lib_LTLIBRARIES = libimobiledevice-1.0.la
-libimobiledevice_1_0_la_LIBADD =  \
+lib_LTLIBRARIES = libsimpleidevice-1.0.la
+libsimpleidevice_1_0_la_LIBADD =  \
 	$(top_builddir)/common/libinternalcommon.la \
 	$(top_builddir)/3rd_party/libzsign.la $(am__append_1) \
 	$(am__append_2) $(am__append_3) $(am__append_7)
-libimobiledevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info \
+libsimpleidevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info \
 	$(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined $(am__append_4) \
 	$(am__append_5) $(am__append_6)
-libimobiledevice_1_0_la_SOURCES = \
+libsimpleidevice_1_0_la_SOURCES = \
 	idevice.c idevice.h \
 	service.c service.h \
 	property_list_service.c property_list_service.h \
@@ -577,6 +558,12 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_syslog.c \
 	sid_notification_proxy.c \
 	sid_misagent.c \
+	sid_restore.c \
+	sid_file_relay.c \
+	sid_mobileactivation.c \
+	sid_companion_proxy.c \
+	sid_preboard.c \
+	sid_reverse_proxy.c \
 	sid_mounter.c \
 	sid_heartbeat.c \
 	sid_debugserver.c \
@@ -600,7 +587,7 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_developer.cpp
 
 pkgconfigdir = $(libdir)/pkgconfig
-pkgconfig_DATA = libimobiledevice-1.0.pc simpleidevice-1.0.pc
+pkgconfig_DATA = simpleidevice-1.0.pc
 all: all-am
 
 .SUFFIXES:
@@ -634,8 +621,6 @@ $(top_srcdir)/configure:  $(am__configure_deps)
 $(ACLOCAL_M4):  $(am__aclocal_m4_deps)
 	cd $(top_builddir) && $(MAKE) $(AM_MAKEFLAGS) am--refresh
 $(am__aclocal_m4_deps):
-libimobiledevice-1.0.pc: $(top_builddir)/config.status $(srcdir)/libimobiledevice-1.0.pc.in
-	cd $(top_builddir) && $(SHELL) ./config.status $(subdir)/$@
 simpleidevice-1.0.pc: $(top_builddir)/config.status $(srcdir)/simpleidevice-1.0.pc.in
 	cd $(top_builddir) && $(SHELL) ./config.status $(subdir)/$@
 
@@ -672,8 +657,8 @@ clean-libLTLIBRARIES:
 	echo rm -f $${locs}; \
 	$(am__rm_f) $${locs}
 
-libimobiledevice-1.0.la: $(libimobiledevice_1_0_la_OBJECTS) $(libimobiledevice_1_0_la_DEPENDENCIES) $(EXTRA_libimobiledevice_1_0_la_DEPENDENCIES) 
-	$(AM_JOBSERVER)$(AM_V_CXXLD)$(libimobiledevice_1_0_la_LINK) -rpath $(libdir) $(libimobiledevice_1_0_la_OBJECTS) $(libimobiledevice_1_0_la_LIBADD) $(LIBS)
+libsimpleidevice-1.0.la: $(libsimpleidevice_1_0_la_OBJECTS) $(libsimpleidevice_1_0_la_DEPENDENCIES) $(EXTRA_libsimpleidevice_1_0_la_DEPENDENCIES) 
+	$(AM_JOBSERVER)$(AM_V_CXXLD)$(libsimpleidevice_1_0_la_LINK) -rpath $(libdir) $(libsimpleidevice_1_0_la_OBJECTS) $(libsimpleidevice_1_0_la_LIBADD) $(LIBS)
 
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
@@ -713,12 +698,14 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/service.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_afc.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_apple_id.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_companion_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_crypto.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_debugserver.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_developer.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_device.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_diagnostics.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_error.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_file_relay.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_heartbeat.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_house_arrest.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_http.Plo@am__quote@ # am--include-marker
@@ -727,10 +714,14 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_keyring.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_log.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_misagent.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mobileactivation.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mobileconfig.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_mounter.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_notification_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_pairing.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_preboard.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_restore.Plo@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_reverse_proxy.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_rppair.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_rsd.Plo@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/sid_screenshot.Plo@am__quote@ # am--include-marker
@@ -1021,12 +1012,14 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_companion_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_crypto.Plo
 	-rm -f ./$(DEPDIR)/sid_debugserver.Plo
 	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo
+	-rm -f ./$(DEPDIR)/sid_file_relay.Plo
 	-rm -f ./$(DEPDIR)/sid_heartbeat.Plo
 	-rm -f ./$(DEPDIR)/sid_house_arrest.Plo
 	-rm -f ./$(DEPDIR)/sid_http.Plo
@@ -1035,10 +1028,14 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/sid_keyring.Plo
 	-rm -f ./$(DEPDIR)/sid_log.Plo
 	-rm -f ./$(DEPDIR)/sid_misagent.Plo
+	-rm -f ./$(DEPDIR)/sid_mobileactivation.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
 	-rm -f ./$(DEPDIR)/sid_mounter.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_pairing.Plo
+	-rm -f ./$(DEPDIR)/sid_preboard.Plo
+	-rm -f ./$(DEPDIR)/sid_restore.Plo
+	-rm -f ./$(DEPDIR)/sid_reverse_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_rppair.Plo
 	-rm -f ./$(DEPDIR)/sid_rsd.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo
@@ -1131,12 +1128,14 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/service.Plo
 	-rm -f ./$(DEPDIR)/sid_afc.Plo
 	-rm -f ./$(DEPDIR)/sid_apple_id.Plo
+	-rm -f ./$(DEPDIR)/sid_companion_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_crypto.Plo
 	-rm -f ./$(DEPDIR)/sid_debugserver.Plo
 	-rm -f ./$(DEPDIR)/sid_developer.Plo
 	-rm -f ./$(DEPDIR)/sid_device.Plo
 	-rm -f ./$(DEPDIR)/sid_diagnostics.Plo
 	-rm -f ./$(DEPDIR)/sid_error.Plo
+	-rm -f ./$(DEPDIR)/sid_file_relay.Plo
 	-rm -f ./$(DEPDIR)/sid_heartbeat.Plo
 	-rm -f ./$(DEPDIR)/sid_house_arrest.Plo
 	-rm -f ./$(DEPDIR)/sid_http.Plo
@@ -1145,10 +1144,14 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/sid_keyring.Plo
 	-rm -f ./$(DEPDIR)/sid_log.Plo
 	-rm -f ./$(DEPDIR)/sid_misagent.Plo
+	-rm -f ./$(DEPDIR)/sid_mobileactivation.Plo
 	-rm -f ./$(DEPDIR)/sid_mobileconfig.Plo
 	-rm -f ./$(DEPDIR)/sid_mounter.Plo
 	-rm -f ./$(DEPDIR)/sid_notification_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_pairing.Plo
+	-rm -f ./$(DEPDIR)/sid_preboard.Plo
+	-rm -f ./$(DEPDIR)/sid_restore.Plo
+	-rm -f ./$(DEPDIR)/sid_reverse_proxy.Plo
 	-rm -f ./$(DEPDIR)/sid_rppair.Plo
 	-rm -f ./$(DEPDIR)/sid_rsd.Plo
 	-rm -f ./$(DEPDIR)/sid_screenshot.Plo

@@ -31,29 +31,29 @@ AM_LDFLAGS = \
 	$(libcurl_LIBS) \
 	$(limd_glue_LIBS)
 
-lib_LTLIBRARIES = libimobiledevice-1.0.la
-libimobiledevice_1_0_la_LIBADD = $(top_builddir)/common/libinternalcommon.la $(top_builddir)/3rd_party/libzsign.la
+lib_LTLIBRARIES = libsimpleidevice-1.0.la
+libsimpleidevice_1_0_la_LIBADD = $(top_builddir)/common/libinternalcommon.la $(top_builddir)/3rd_party/libzsign.la
 if HAVE_WIRELESS_PAIRING
-libimobiledevice_1_0_la_LIBADD += $(top_builddir)/3rd_party/ed25519/libed25519.la $(top_builddir)/3rd_party/libsrp6a-sha512/libsrp6a-sha512.la
+libsimpleidevice_1_0_la_LIBADD += $(top_builddir)/3rd_party/ed25519/libed25519.la $(top_builddir)/3rd_party/libsrp6a-sha512/libsrp6a-sha512.la
 endif
 if HAVE_KEYRING_LIBSECRET
-libimobiledevice_1_0_la_LIBADD += $(libsecret_LIBS)
+libsimpleidevice_1_0_la_LIBADD += $(libsecret_LIBS)
 endif
 if HAVE_KEYRING
 if WIN32
-libimobiledevice_1_0_la_LIBADD += -ladvapi32
+libsimpleidevice_1_0_la_LIBADD += -ladvapi32
 endif
 endif
-libimobiledevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info $(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined
+libsimpleidevice_1_0_la_LDFLAGS = $(AM_LDFLAGS) -version-info $(LIBIMOBILEDEVICE_SO_VERSION) -no-undefined
 if DARWIN
-libimobiledevice_1_0_la_LDFLAGS += -framework CoreFoundation -framework SystemConfiguration
+libsimpleidevice_1_0_la_LDFLAGS += -framework CoreFoundation -framework SystemConfiguration
 endif
 if HAVE_KEYRING
 if DARWIN
-libimobiledevice_1_0_la_LDFLAGS += -framework Security
+libsimpleidevice_1_0_la_LDFLAGS += -framework Security
 endif
 endif
-libimobiledevice_1_0_la_SOURCES = \
+libsimpleidevice_1_0_la_SOURCES = \
 	idevice.c idevice.h \
 	service.c service.h \
 	property_list_service.c property_list_service.h \
@@ -98,6 +98,12 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_syslog.c \
 	sid_notification_proxy.c \
 	sid_misagent.c \
+	sid_restore.c \
+	sid_file_relay.c \
+	sid_mobileactivation.c \
+	sid_companion_proxy.c \
+	sid_preboard.c \
+	sid_reverse_proxy.c \
 	sid_mounter.c \
 	sid_heartbeat.c \
 	sid_debugserver.c \
@@ -121,9 +127,9 @@ libimobiledevice_1_0_la_SOURCES = \
 	sid_developer.cpp
 
 if WIN32
-libimobiledevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc
-libimobiledevice_1_0_la_LIBADD += -lole32 -lws2_32 -lgdi32
+libsimpleidevice_1_0_la_LDFLAGS += -avoid-version -static-libgcc
+libsimpleidevice_1_0_la_LIBADD += -lole32 -lws2_32 -lgdi32
 endif
 
 pkgconfigdir = $(libdir)/pkgconfig
-pkgconfig_DATA = libimobiledevice-1.0.pc simpleidevice-1.0.pc
+pkgconfig_DATA = simpleidevice-1.0.pc

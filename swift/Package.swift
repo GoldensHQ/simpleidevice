@@ -37,7 +37,7 @@ let package = Package(
                 .unsafeFlags(["-Xcc", "-I\(includeDirectory)", "-I\(libplistIncludeDirectory)", "-I\(glueIncludeDirectory)"]),
             ],
             linkerSettings: [
-                .linkedLibrary("imobiledevice-1.0"),
+                .linkedLibrary("simpleidevice-1.0"),
                 .linkedLibrary("imobiledevice-glue-1.0"),
                 .linkedLibrary("usbmuxd-2.0"),
                 .linkedLibrary("plist-2.0"),

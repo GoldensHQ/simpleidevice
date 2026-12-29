@@ -187,51 +187,6 @@ AC_SUBST([keyring_backend])
 
 AC_CHECK_MEMBER(struct dirent.d_type, AC_DEFINE(HAVE_DIRENT_D_TYPE, 1, [define if struct dirent has member d_type]),, [#include <dirent.h>])
 
-# Cython Python Bindings
-AC_ARG_WITH([cython],
-            [AS_HELP_STRING([--without-cython],
-            [build Python bindings using Cython (default is yes)])],
-            [build_cython=false],
-            [build_cython=true])
-if test "$build_cython" = "true"; then
-            AC_PROG_CYTHON([3.0.0])
-            if [test "x$CYTHON" != "xfalse"]; then
-              AM_PATH_PYTHON([3.0], [
-                CYTHON_PYTHON
-                AS_COMPILER_FLAG([-Wno-cast-function-type -Werror], [
-                  CYTHON_CFLAGS+=" -Wno-cast-function-type"
-                  AC_SUBST([CYTHON_CFLAGS])
-                ], [])
-              ])
-            else
-              AC_MSG_WARN([Use the "--without-cython" option to avoid this warning.])
-            fi
-else
-            CYTHON=false
-fi
-if [test "x$CYTHON" != "xfalse"]; then
-            PKG_PROG_PKG_CONFIG
-            AC_MSG_CHECKING([for libplist Cython bindings])
-            CYTHON_PLIST_INCLUDE_DIR=$($PKG_CONFIG --variable=includedir libplist-2.0)/plist/cython
-            if [test ! -d "$CYTHON_PLIST_INCLUDE_DIR"]; then
-                CYTHON=false
-                CYTHON_SUB=
-                cython_python_bindings=no
-                AC_MSG_RESULT([no])
-                AC_MSG_WARN([Unable to find libplist Cython bindings. You should install your distribution specific libplist Cython bindings package.])
-            else
-                AC_SUBST([CYTHON_PLIST_INCLUDE_DIR])
-                AC_MSG_RESULT([$CYTHON_PLIST_INCLUDE_DIR])
-                CYTHON_SUB=cython
-                cython_python_bindings=yes
-            fi
-else
-            CYTHON_SUB=
-            cython_python_bindings=no
-fi
-AM_CONDITIONAL([HAVE_CYTHON],[test "x$CYTHON_SUB" = "xcython"])
-AC_SUBST([CYTHON_SUB])
-
 default_openssl=yes
 
 AC_ARG_WITH([mbedtls],
@@ -394,11 +349,9 @@ Makefile
 3rd_party/libsrp6a-sha512/Makefile
 common/Makefile
 src/Makefile
-src/libimobiledevice-1.0.pc
 src/simpleidevice-1.0.pc
 include/Makefile
 tools/Makefile
-cython/Makefile
 docs/Makefile
 tests/Makefile
 doxygen.cfg
@@ -411,7 +364,6 @@ Configuration for $PACKAGE $VERSION:
 
   Install prefix: .........: $prefix
   Debug code ..............: $building_debug_code
-  Python bindings .........: $cython_python_bindings
   SSL support backend .....: $ssl_provider
 
   Now type 'make' to build $PACKAGE $VERSION,

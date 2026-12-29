@@ -298,6 +298,7 @@ sid_error_t sid_afc_read_to_file(sid_afc_t *afc,
 	if (!output) {
 		return sid_fail(SID_E_IO, "could not create %s: %s", local_path, strerror(errno));
 	}
+	setvbuf(output, NULL, _IOFBF, SID_AFC_CHUNK);
 
 	result = afc_open(afc->client, path, AFC_FOPEN_RDONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -350,6 +351,7 @@ sid_error_t sid_afc_write_from_file(sid_afc_t *afc,
 	if (!input) {
 		return sid_fail(SID_E_IO, "could not open %s: %s", local_path, strerror(errno));
 	}
+	setvbuf(input, NULL, _IOFBF, SID_AFC_CHUNK);
 
 	result = afc_open(afc->client, path, AFC_FOPEN_WRONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -648,6 +650,7 @@ static sid_error_t push_file(sid_afc_t *afc,
 	if (!input) {
 		return sid_fail(SID_E_IO, "could not open %s: %s", local_path, strerror(errno));
 	}
+	setvbuf(input, NULL, _IOFBF, SID_AFC_CHUNK);
 
 	result = afc_open(afc->client, remote_path, AFC_FOPEN_WRONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -752,6 +755,7 @@ static sid_error_t pull_file(sid_afc_t *afc,
 	if (!output) {
 		return sid_fail(SID_E_IO, "could not create %s: %s", local_path, strerror(errno));
 	}
+	setvbuf(output, NULL, _IOFBF, SID_AFC_CHUNK);
 
 	result = afc_open(afc->client, remote_path, AFC_FOPEN_RDONLY, &handle);
 	if (result != SID_E_SUCCESS) {

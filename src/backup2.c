@@ -238,7 +238,7 @@ static void mobilebackup_afc_get_file_contents(afc_client_t afc, const char *fil
 	uint32_t done = 0;
 	while (done < fsize) {
 		uint32_t bread = 0;
-		afc_file_read(afc, f, buf+done, 65536, &bread);
+		afc_file_read(afc, f, buf+done, 256 * 1024, &bread);
 		if (bread > 0) {
 			done += bread;
 		} else {
@@ -906,6 +906,7 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 		errcode = errno;
 		goto leave;
 	}
+	setvbuf(f, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 
 	sent = 0;
 	do {
@@ -1227,6 +1228,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 				sid_log_printf(0, "Error opening '%s' for writing: %s\n", bname, errdesc);
 				break;
 			}
+			setvbuf(f, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 		} else {
 			mb2_touch_placeholder(bname);
 		}
@@ -1432,6 +1434,7 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 		free(buf);
 		return;
 	}
+	setvbuf(from, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 
 	/* open destination file */
 	if ((to = fopen(dst, "wb")) == NULL) {
@@ -1440,6 +1443,7 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 		free(buf);
 		return;
 	}
+	setvbuf(to, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 
 	/* copy the file */
 	while ((length = fread(buf, 1, FILE_TRANSFER_BUFFER_SIZE, from)) != 0) {
