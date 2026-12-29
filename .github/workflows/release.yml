@@ -68,6 +68,12 @@ jobs:
           SIMPLEIDEVICE_LIBRARY_DIR: /usr/local/lib
         run: cargo publish
 
+      - name: Upload library (Linux)
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-linux
+          path: /usr/local/lib/libsimpleidevice*
+
   cargo-build:
     name: Build Rust crate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -190,9 +196,32 @@ jobs:
           SIMPLEIDEVICE_LIBRARY_DIR: /usr/local/lib
         run: cargo build
 
+      - name: Upload library (Unix)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.os }}
+          path: /usr/local/lib/libsimpleidevice*
+
+      - name: Stage library (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          UCRT="$(cygpath -u "${{ steps.msys2.outputs.msys2-location }}")/ucrt64"
+          mkdir -p "$GITHUB_WORKSPACE/staged-lib"
+          cp "$UCRT"/bin/libsimpleidevice* "$GITHUB_WORKSPACE/staged-lib/" 2>/dev/null || true
+          cp "$UCRT"/lib/libsimpleidevice* "$GITHUB_WORKSPACE/staged-lib/" 2>/dev/null || true
+
+      - name: Upload library (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.os }}
+          path: staged-lib/*
+
   github-release:
     name: Create GitHub release
-    needs: [python, cargo]
+    needs: [python, cargo, cargo-build]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
