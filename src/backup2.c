@@ -127,6 +127,8 @@ static int sid_cancelled(void)
 	return quit_flag != 0;
 }
 
+static void sid_emit_event(sid_backup2_event_t event, const char *detail);
+
 static void sid_emit_progress(double percent)
 {
 	if (percent < 0.0) {
@@ -138,6 +140,7 @@ static void sid_emit_progress(double percent)
 	if (g_options && g_options->progress) {
 		g_options->progress((uint64_t)(percent * 100.0), 10000, g_options->user);
 	}
+	sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "progress");
 }
 
 /* Emits a whole-operation percentage, never a lower one than already sent.
@@ -159,6 +162,13 @@ static void sid_emit_progress_monotonic(double percent)
 	}
 	progress_high_water = percent;
 	sid_emit_progress(percent);
+}
+
+static void sid_emit_event(sid_backup2_event_t event, const char *detail)
+{
+	if (g_options && g_options->event) {
+		g_options->event(event, detail ? detail : "", g_options->user);
+	}
 }
 
 #define PRINT_VERBOSE(min_level, ...) sid_log_printf(min_level, __VA_ARGS__)
@@ -202,8 +212,10 @@ static void notify_cb(const char *notification, void *userdata)
 		backup_domain_changed = 1;
 	} else if (!strcmp(notification, "com.apple.LocalAuthentication.ui.presented")) {
 		passcode_requested = 1;
+		sid_emit_event(SID_BACKUP2_EVENT_AUTH_PRESENTED, "passcode");
 	} else if (!strcmp(notification, "com.apple.LocalAuthentication.ui.dismissed")) {
 		passcode_requested = 0;
+		sid_emit_event(SID_BACKUP2_EVENT_AUTH_DISMISSED, "passcode");
 	} else {
 		PRINT_VERBOSE(1, "Unhandled notification '%s' (TODO: implement)\n", notification);
 	}
@@ -1159,6 +1171,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 	}
 	if (backup_total_size > 0) {
 		PRINT_VERBOSE(1, "Receiving files\n");
+		sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "receiving files");
 	}
 
 	do {
@@ -1316,6 +1329,7 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 	if (skipped_count > 0) {
 		sid_log_printf(1, "Backup filter skipped %u payload%s\n",
 		               skipped_count, skipped_count == 1 ? "" : "s");
+		sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "backup filter skipped");
 	}
 
 	plist_t empty_plist = plist_new_dict();
@@ -1536,10 +1550,49 @@ static void sid_record_device_error(const char *description)
 	g_device_error[sizeof(g_device_error) - 1] = 0;
 }
 
+static int sid_text_contains_ci(const char *haystack, const char *needle)
+{
+	size_t nlen;
+
+	if (!haystack || !needle) {
+		return 0;
+	}
+	nlen = strlen(needle);
+	if (nlen == 0) {
+		return 1;
+	}
+	for (; *haystack; haystack++) {
+		size_t i;
+		for (i = 0; i < nlen; i++) {
+			char a = haystack[i];
+			char b = needle[i];
+			if (a >= 'A' && a <= 'Z') {
+				a = (char)(a + ('a' - 'A'));
+			}
+			if (b >= 'A' && b <= 'Z') {
+				b = (char)(b + ('a' - 'A'));
+			}
+			if (a != b) {
+				break;
+			}
+			if (haystack[i] == '\0') {
+				break;
+			}
+		}
+		if (i == nlen) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static sid_error_t sid_backup2_result(int result_code, sid_backup2_command_t command)
 {
 	const char *detail = g_device_error[0] ? ": " : "";
 	const char *reason = g_device_error;
+	int code = result_code < 0 ? -result_code : result_code;
+	sid_error_t kind = SID_E_IO;
+	const char *verb;
 
 	if (result_code == 0) {
 		return SID_E_SUCCESS;
@@ -1547,17 +1600,29 @@ static sid_error_t sid_backup2_result(int result_code, sid_backup2_command_t com
 	if (sid_cancelled()) {
 		return sid_fail(SID_E_CANCELLED, "the operation was cancelled");
 	}
-	switch (command) {
-	case SID_BACKUP2_RESTORE:
-		return sid_fail(SID_E_IO, "restore failed (device error code %d)%s%s",
-		                result_code < 0 ? -result_code : result_code, detail, reason);
-	case SID_BACKUP2_BACKUP:
-		return sid_fail(SID_E_IO, "backup failed (device error code %d)%s%s",
-		                result_code < 0 ? -result_code : result_code, detail, reason);
-	default:
-		return sid_fail(SID_E_IO, "backup2 operation failed (device error code %d)%s%s",
-		                result_code < 0 ? -result_code : result_code, detail, reason);
+	if (result_code == -1) {
+		kind = SID_E_CONNECTION;
+	} else if (code == 1 && command == SID_BACKUP2_RESTORE) {
+		kind = SID_E_CONNECTION;
+	} else if (code == 208 ||
+	           sid_text_contains_ci(reason, "PasswordProtected") ||
+	           sid_text_contains_ci(reason, "device is locked") ||
+	           sid_text_contains_ci(reason, "passcode")) {
+		kind = SID_E_DEVICE_LOCKED;
+	} else if (code == 105 ||
+	           sid_text_contains_ci(reason, "not enough space") ||
+	           sid_text_contains_ci(reason, "no space")) {
+		kind = SID_E_NO_SPACE;
 	}
+
+	if (command == SID_BACKUP2_RESTORE) {
+		verb = "restore failed";
+	} else if (command == SID_BACKUP2_BACKUP) {
+		verb = "backup failed";
+	} else {
+		verb = "backup2 operation failed";
+	}
+	return sid_fail(kind, "%s (device error code %d)%s%s", verb, code, detail, reason);
 }
 
 sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
@@ -2053,6 +2118,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 				}
 				if (passcode_requested) {
 					sid_log_printf(1, "*** Waiting for passcode to be entered on the device ***\n");
+					sid_emit_event(SID_BACKUP2_EVENT_AUTH_PRESENTED, "waiting");
 				}
 			}
 		} else {
@@ -2249,6 +2315,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 		mberr = mobilebackup2_receive_message(mobilebackup2, &message, &dlmsg);
 		if (mberr == MOBILEBACKUP2_E_RECEIVE_TIMEOUT) {
 			sid_log_printf(2, "Device is not ready yet, retrying...\n");
+			sid_emit_event(SID_BACKUP2_EVENT_WAITING, "device not ready");
 			goto files_out;
 		} else if (mberr != MOBILEBACKUP2_E_SUCCESS) {
 			sid_log_printf(0, "ERROR: Could not receive from mobilebackup2 (%d)\n", mberr);
@@ -2297,6 +2364,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 				 * preflight bound what is actually written. */
 				if (options->filter != NULL) {
 					freespace = total_bytes > free_bytes ? total_bytes : free_bytes;
+					sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "free disk space");
 					sid_log_printf(1, "DLMessageGetFreeDiskSpace: selective backup reports "
 						"capacity %.2f GB (free %.2f GB of %.2f GB)\n",
 						(double)freespace / 1073741824.0,
@@ -2327,6 +2395,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			plist_t moves = plist_array_get_item(message, 1);
 			uint32_t cnt = plist_dict_get_size(moves);
 			sid_log_printf(1, "Moving %d file%s\n", cnt, (cnt == 1) ? "" : "s");
+	sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "moving");
 			plist_dict_iter iter = NULL;
 			plist_dict_new_iter(moves, &iter);
 			errcode = 0;
@@ -2396,6 +2465,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 			plist_t removes = plist_array_get_item(message, 1);
 			uint32_t cnt = plist_array_get_size(removes);
 			sid_log_printf(1, "Removing %d file%s\n", cnt, (cnt == 1) ? "" : "s");
+	sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "removing");
 			uint32_t ii = 0;
 			errcode = 0;
 			errdesc = NULL;
@@ -2452,6 +2522,7 @@ sid_error_t sid_backup2_run(const sid_backup2_options_t *options)
 					char *newpath = string_build_path(backup_directory, dst, NULL);
 
 					sid_log_printf(1, "Copying '%s' to '%s'\n", src, dst);
+					sid_emit_event(SID_BACKUP2_EVENT_ACTIVITY, "copying");
 
 					if ((stat(oldpath, &st) == 0) && S_ISDIR(st.st_mode)) {
 						mb2_copy_directory_by_path(oldpath, newpath);

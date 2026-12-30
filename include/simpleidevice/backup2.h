@@ -43,6 +43,18 @@ typedef enum {
  * optional already-open handle: when set, the engine reuses it instead of
  * opening (and closing) its own connection.
  */
+/** Structured status events emitted by sid_backup2_run(). */
+typedef enum {
+	SID_BACKUP2_EVENT_AUTH_PRESENTED = 1, /**< device shows a passcode prompt */
+	SID_BACKUP2_EVENT_AUTH_DISMISSED,     /**< device dismissed the passcode prompt */
+	SID_BACKUP2_EVENT_ACTIVITY,           /**< data moved or operation progressed */
+	SID_BACKUP2_EVENT_WAITING             /**< device not ready yet; retrying */
+} sid_backup2_event_t;
+
+/** Callback for structured status events. */
+typedef void (*sid_backup2_event_cb_t)(sid_backup2_event_t event,
+                                      const char *detail, void *user);
+
 typedef struct {
 	sid_backup2_command_t command;
 
@@ -103,6 +115,9 @@ typedef struct {
 	 * SID_E_CANCELLED.  The device is left in a safe state.
 	 */
 	volatile int *cancel;
+
+	/** Optional structured status-event callback. */
+	sid_backup2_event_cb_t event;
 } sid_backup2_options_t;
 
 /**

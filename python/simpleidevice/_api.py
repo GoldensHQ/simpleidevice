@@ -61,6 +61,11 @@ BACKUP_FILTER_CB = ctypes.CFUNCTYPE(
     ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p
 )
 
+#: (event, detail, user) -> None
+BACKUP2_EVENT_CB = ctypes.CFUNCTYPE(
+    None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p
+)
+
 
 class RpPeerDevice(ctypes.Structure):
     """Mirror of ``sid_rp_peer_device_t`` from pairing.h."""
@@ -142,6 +147,7 @@ class Backup2Options(ctypes.Structure):
         ("log", LOG_CB),
         ("user", ctypes.c_void_p),
         ("cancel", ctypes.POINTER(ctypes.c_int)),
+        ("event", BACKUP2_EVENT_CB),
     ]
 
 
@@ -280,6 +286,22 @@ def bind() -> None:
     lib.sid_afc_write_from_file.argtypes = [
         c_handle, ctypes.c_char_p, ctypes.c_char_p,
     ]
+    lib.sid_afc_stream_open.restype = c_error
+    lib.sid_afc_stream_open.argtypes = [
+        c_handle, ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(c_uint64),
+    ]
+    lib.sid_afc_stream_read.restype = c_error
+    lib.sid_afc_stream_read.argtypes = [
+        c_handle, c_uint64, ctypes.c_void_p, c_uint32,
+        ctypes.POINTER(c_uint32),
+    ]
+    lib.sid_afc_stream_write.restype = c_error
+    lib.sid_afc_stream_write.argtypes = [
+        c_handle, c_uint64, ctypes.c_void_p, c_uint32,
+        ctypes.POINTER(c_uint32),
+    ]
+    lib.sid_afc_stream_close.restype = c_error
+    lib.sid_afc_stream_close.argtypes = [c_handle, c_uint64]
     lib.sid_afc_remove.restype = c_error
     lib.sid_afc_remove.argtypes = [c_handle, ctypes.c_char_p]
     lib.sid_afc_remove_recursive.restype = c_error

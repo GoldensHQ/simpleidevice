@@ -66,40 +66,42 @@ def _stat_dict(info: Any) -> dict[str, Any]:
 
 
 class _AfcFile:
-    """A temp-file-backed AFC handle (the C API has no streaming file I/O)."""
+    """A streaming AFC handle backed by sid_afc_stream_*."""
 
     def __init__(self, service: "NativeAfcService", path: str, mode: str) -> None:
         self._service = service
         self.path = path
         self.mode = mode
         self._writable = any(flag in mode for flag in ("w", "a"))
-        self._file: Optional[Any] = None
+        self._append = "a" in mode
+        self._handle: Optional[int] = None
         self._temp_path: Optional[str] = None
+        self._file: Optional[Any] = None
 
     async def open(self) -> None:
         afc = self._service._require()
-        holder = tempfile.NamedTemporaryFile(delete=False, prefix="sid-afc-")
-        holder.close()
-        self._temp_path = holder.name
-        if self._writable:
-            if "a" in self.mode:
-                try:
-                    await asyncio.to_thread(afc.read_to_file, self.path, self._temp_path)
-                except Exception:
-                    pass
-                self._file = await asyncio.to_thread(open, self._temp_path, "ab")
-            else:
-                self._file = await asyncio.to_thread(open, self._temp_path, "wb")
-        else:
-            await asyncio.to_thread(afc.read_to_file, self.path, self._temp_path)
-            self._file = await asyncio.to_thread(open, self._temp_path, "rb")
+        if self._append:
+            holder = tempfile.NamedTemporaryFile(delete=False, prefix="sid-afc-")
+            holder.close()
+            self._temp_path = holder.name
+            try:
+                await asyncio.to_thread(afc.read_to_file, self.path, self._temp_path)
+            except Exception:
+                pass
+            self._file = await asyncio.to_thread(open, self._temp_path, "ab")
+            return
+        mode_int = 4 if self._writable else 1
+        self._handle = await asyncio.to_thread(afc.stream_open, self.path, mode_int)
 
     async def close(self) -> None:
+        afc = self._service._require()
+        if self._handle is not None:
+            await asyncio.to_thread(afc.stream_close, self._handle)
+            self._handle = None
         if self._file is not None:
             await asyncio.to_thread(self._file.close)
             self._file = None
-        if self._writable and self._temp_path is not None:
-            afc = self._service._require()
+        if self._writable and self._append and self._temp_path is not None:
             await asyncio.to_thread(afc.write_from_file, self.path, self._temp_path)
         self._discard()
 
@@ -110,7 +112,6 @@ class _AfcFile:
                 os.unlink(path)
             except OSError:
                 pass
-
 
 class NativeAfcService:
     """Async AFC surface backed by the native ``sid_afc_*`` calls."""
@@ -206,6 +207,18 @@ class NativeAfcService:
     async def set_file_contents(self, path: str, data: bytes) -> None:
         await asyncio.to_thread(self._require().write_file, _remote_path(path), data)
 
+    async def read_to_file(self, remote_path: str, local_path: str) -> None:
+        """Download one file straight to ``local_path`` through the native AFC."""
+        await asyncio.to_thread(
+            self._require().read_to_file, _remote_path(remote_path), os.fspath(local_path)
+        )
+
+    async def write_from_file(self, remote_path: str, local_path: str) -> None:
+        """Upload one local file straight from ``local_path`` through the native AFC."""
+        await asyncio.to_thread(
+            self._require().write_from_file, _remote_path(remote_path), os.fspath(local_path)
+        )
+
     async def push(self, local: str, remote: str, progress=None) -> None:
         await asyncio.to_thread(
             self._require().push, os.fspath(local), _remote_path(remote), progress
@@ -246,11 +259,16 @@ class NativeAfcService:
         return handle
 
     async def fread(self, handle: _AfcFile, size: int) -> bytes:
+        if handle._handle is not None:
+            return await asyncio.to_thread(self._require().stream_read, handle._handle, size)
         if handle._file is None:
             return b""
         return await asyncio.to_thread(handle._file.read, size)
 
     async def fwrite(self, handle: _AfcFile, data: bytes) -> None:
+        if handle._handle is not None:
+            await asyncio.to_thread(self._require().stream_write, handle._handle, data)
+            return
         if handle._file is None:
             raise errors.AfcError(errors.SID_E_INVALID_ARG, "file handle is not open")
         await asyncio.to_thread(handle._file.write, data)
@@ -478,6 +496,14 @@ class NativeHouseArrestService(NativeAfcService):
         self._afc = await asyncio.to_thread(
             _Native, self._device, bundle_id, documents=documents
         )
+
+    async def vend_container(self, bundle_id: str) -> None:
+        """Vend the app's whole container (root holds ``Documents/``)."""
+        await self.send_command(bundle_id, "VendContainer")
+
+    async def vend_documents(self, bundle_id: str) -> None:
+        """Vend only the app's Documents folder."""
+        await self.send_command(bundle_id, "VendDocuments")
 
 
 __all__ = [

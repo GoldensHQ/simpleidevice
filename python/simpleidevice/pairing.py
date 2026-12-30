@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ctypes
+import plistlib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import errors
@@ -84,6 +86,18 @@ class PairRecord:
         errors.check(lib().sid_pair_record_read(path.encode("utf-8"), ctypes.byref(handle)))
         return cls(handle)
 
+    @classmethod
+    def load_host(cls, udid: str) -> Optional["PairRecord"]:
+        """Loads the host's stored pair record for ``udid`` (first readable path)."""
+        for path in host_pair_record_paths(udid):
+            if not path.is_file():
+                continue
+            try:
+                return cls.read(str(path))
+            except Exception:
+                continue
+        return None
+
     @property
     def handle(self) -> c_handle:
         if not self._handle or not self._handle.value:
@@ -117,6 +131,14 @@ class PairRecord:
                 lib().sid_free(raw)
             raw.value = None
 
+    def to_dict(self) -> dict[str, Any]:
+        """The pair record as a plain dictionary (empty when unreadable)."""
+        try:
+            data = plistlib.loads(self.to_bytes())
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+
     def close(self) -> None:
         if self._handle and self._handle.value:
             lib().sid_pair_record_free(self._handle)
@@ -131,6 +153,45 @@ class PairRecord:
     def __del__(self) -> None:
         try:
             self.close()
+        except Exception:
+            pass
+
+
+#: Host pair-record directories written by libimobiledevice / usbmuxd
+#: (Windows uses ``%PROGRAMDATA%\Apple\Lockdown``).
+_HOST_PAIR_RECORD_DIRS = (
+    "/var/db/lockdown",   # macOS
+    "/var/lib/lockdown",  # Linux
+)
+
+
+def host_pair_record_paths(udid: str) -> list[Path]:
+    """Candidate on-disk locations of the host pair record for ``udid``."""
+    import os
+
+    paths: list[Path] = []
+    if sys.platform == "win32":
+        base = os.environ.get("PROGRAMDATA") or os.environ.get("ALLUSERSPROFILE")
+        if base:
+            paths.append(Path(base) / "Apple" / "Lockdown" / f"{udid}.plist")
+    else:
+        for base in _HOST_PAIR_RECORD_DIRS:
+            paths.append(Path(base) / f"{udid}.plist")
+    # pymobiledevice3's own cache folder (home directory).
+    paths.append(Path.home() / f"{udid}.plist")
+    return paths
+
+
+def load_host_pair_record(udid: str) -> dict[str, Any]:
+    """The host's stored pair record for ``udid`` as a dict ({} when none)."""
+    record = PairRecord.load_host(udid)
+    if record is None:
+        return {}
+    try:
+        return record.to_dict()
+    finally:
+        try:
+            record.close()
         except Exception:
             pass
 
@@ -428,6 +489,8 @@ __all__ = [
     "PeerDevice",
     "RemotePairingPairing",
     "auth_tag",
+    "host_pair_record_paths",
+    "load_host_pair_record",
     "pair_network",
     "pair_lockdown",
     "pairable_host_accept",

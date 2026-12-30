@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 
 from . import errors
 from ._api import (
+    BACKUP2_EVENT_CB,
     BACKUP_FILTER_CB,
     LOG_CB,
     PROGRESS_CB,
@@ -55,6 +56,15 @@ class BackupFile:
         if self.device_name is None or "-" not in self.device_name:
             return None
         return self.device_name.split("-", 1)[1]
+
+
+class BackupEvent(IntEnum):
+    """Structured events emitted by ``sid_backup2_run()``."""
+
+    AUTH_PRESENTED = 1
+    AUTH_DISMISSED = 2
+    ACTIVITY = 3
+    WAITING = 4
 
 
 class Command(IntEnum):
@@ -110,11 +120,9 @@ class Mobilebackup2Service:
         self._owned_device: Any = None
 
     @staticmethod
-    def _coerce(device: Any) -> Any:
-        """Accepts a native :class:`~simpleidevice.device.Device` or a
-        pymobiledevice3-shaped lockdown client (as produced by
-        ``idevice_bindings.compat.golden_nugget.lockdown_session``) and
-        resolves it to the native device handle."""
+    def coerce_device(device: Any) -> Any:
+        """Accepts a native :class:`~simpleidevice.device.Device` or an async
+        lockdown adapter/client and resolves it to the native device handle."""
         if device is None:
             return None
         inner = getattr(device, "_device", None)
@@ -130,6 +138,8 @@ class Mobilebackup2Service:
         if getattr(device, "udid", None):
             return device
         return None
+
+    _coerce = coerce_device
 
     # -- lifecycle ---------------------------------------------------------
     async def connect(self) -> None:
@@ -305,6 +315,7 @@ class Mobilebackup2Service:
         progress: Optional[Callable[[float], None]] = None,
         log: Optional[Callable[[str], None]] = None,
         info: Optional[Callable[[str], None]] = None,
+        event: Optional[Callable[[int, str], None]] = None,
         cancel_event: Optional[threading.Event] = None,
         filter_callback: Optional[Callable[["BackupFile"], bool]] = None,
         password: Optional[str] = None,
@@ -352,6 +363,14 @@ class Mobilebackup2Service:
 
             log_cb = LOG_CB(log_bridge)
             callbacks.append(log_cb)
+        event_cb = BACKUP2_EVENT_CB()
+        if event is not None:
+
+            def event_bridge(event_code: int, detail: Optional[bytes], _user: Any) -> None:
+                event(int(event_code), _c_text(detail) if detail else "")
+
+            event_cb = BACKUP2_EVENT_CB(event_bridge)
+            callbacks.append(event_cb)
 
         options = Backup2Options()
         options.command = int(command)
@@ -402,6 +421,7 @@ class Mobilebackup2Service:
         options.log = log_cb
         options.user = None
         options.cancel = ctypes.pointer(self._cancel_flag)
+        options.event = event_cb
         options.password = _bytes(password)
         options.new_password = _bytes(new_password)
 

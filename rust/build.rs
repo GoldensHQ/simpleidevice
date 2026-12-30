@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use std::process::Command;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -7,6 +8,16 @@ fn main() {
         .parent()
         .expect("rust/ must live in the repository root")
         .to_path_buf();
+
+    // Build the C library from source when no pre-built location is provided
+    // and the C sources are present (in-tree checkout). This makes
+    // `cargo build` self-contained: it compiles simpleidevice too.
+    if env::var("SIMPLEIDEVICE_LIBRARY_DIR").is_err()
+        && repo_root.join("src").is_dir()
+        && (repo_root.join("configure.ac").exists() || repo_root.join("configure").exists())
+    {
+        build_c_library(&repo_root);
+    }
 
     // Prefer a vendored copy (for crates.io packages), then an explicit env
     // var, then the in-tree include directory.
@@ -77,4 +88,45 @@ fn main() {
 
     println!("cargo:rerun-if-changed={}", header.display());
     println!("cargo:rerun-if-env-changed=SIMPLEIDEVICE_LIBRARY_DIR");
+    println!("cargo:rerun-if-changed=../src");
+    println!("cargo:rerun-if-changed=../common");
+    println!("cargo:rerun-if-changed=../3rd_party");
+}
+
+fn build_c_library(repo_root: &PathBuf) {
+    // Make sure configure exists.
+    if !repo_root.join("configure").exists() {
+        let status = Command::new("autoreconf")
+            .arg("-fi")
+            .current_dir(repo_root)
+            .status()
+            .expect("failed to run autoreconf");
+        if !status.success() {
+            panic!("autoreconf failed while building simpleidevice");
+        }
+    }
+
+    // Configure if needed.
+    if !repo_root.join("Makefile").exists() {
+        let status = Command::new("./configure")
+            .current_dir(repo_root)
+            .status()
+            .expect("failed to run configure");
+        if !status.success() {
+            panic!("configure failed while building simpleidevice");
+        }
+    }
+
+    // Build (incremental) the whole project so src/.libs gets populated.
+    let jobs = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let status = Command::new("make")
+        .arg(format!("-j{}", jobs))
+        .current_dir(repo_root)
+        .status()
+        .expect("failed to run make");
+    if !status.success() {
+        panic!("make failed while building simpleidevice");
+    }
 }

@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 #: pymobiledevice3 reads this when it hands a service its TLS socket; the
-#: native backend negotiates TLS itself, but the constant must exist so callers
-#: written against pymobiledevice3 can import/tune it.
-DEFAULT_SSL_HANDSHAKE_TIMEOUT = 10
+#: native backend negotiates TLS itself, so this value is only a compatibility
+#: knob. The default matches the 60 s budget slow/post-reboot devices need.
+DEFAULT_SSL_HANDSHAKE_TIMEOUT = 60
 
 
 class ServiceConnection:

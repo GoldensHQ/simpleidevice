@@ -33,6 +33,7 @@ _LAZY_SUBMODULES = (
     "errors",
     "exceptions",
     "device",
+    "device_errors",
     "usbmux",
     "afc",
     "apple_id",
@@ -70,7 +71,7 @@ def __getattr__(name: str):
         globals()[name] = module
         return module
     # Fall back to attributes exported by the lazily loaded submodules.
-    for modname in ("device", "errors", "exceptions", "afc", "apple_id", "backup2", "developer",
+    for modname in ("device", "device_errors", "errors", "exceptions", "afc", "apple_id", "backup2", "developer",
                     "services", "usbmux", "lockdown", "ca", "irecv_devices",
                     "device_models", "device_model", "models", "devices",
                     "apple_devices", "service_connection", "pairing", "tunnel"):

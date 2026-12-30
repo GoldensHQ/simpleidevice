@@ -161,6 +161,50 @@ class _NativeAfcService:
             )
         )
 
+    def stream_open(self, path: str, mode: int = 1) -> int:
+        handle = c_uint64()
+        errors.check(
+            lib().sid_afc_stream_open(
+                self.handle, path.encode("utf-8"), int(mode), ctypes.byref(handle)
+            )
+        )
+        return int(handle.value)
+
+    def stream_read(self, handle: int, size: int) -> bytes:
+        if size <= 0:
+            return b""
+        buffer = ctypes.create_string_buffer(size)
+        read_bytes = ctypes.c_uint32()
+        errors.check(
+            lib().sid_afc_stream_read(
+                self.handle,
+                int(handle),
+                buffer,
+                int(size),
+                ctypes.byref(read_bytes),
+            )
+        )
+        return buffer.raw[: int(read_bytes.value)]
+
+    def stream_write(self, handle: int, data: bytes) -> int:
+        if not data:
+            return 0
+        buffer = ctypes.create_string_buffer(data, len(data))
+        written = ctypes.c_uint32()
+        errors.check(
+            lib().sid_afc_stream_write(
+                self.handle,
+                int(handle),
+                buffer,
+                len(data),
+                ctypes.byref(written),
+            )
+        )
+        return int(written.value)
+
+    def stream_close(self, handle: int) -> None:
+        errors.check(lib().sid_afc_stream_close(self.handle, int(handle)))
+
     def get_size(self, path: str) -> int:
         size = c_uint64()
         errors.check(
