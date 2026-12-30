@@ -457,9 +457,43 @@ sid_error_t sid_ca_create_keybag_file(const char *path,
 	}
 
 	subject = (X509_NAME *)X509_get_subject_name(certificate);
-	if (organization_name && *organization_name
+	/* X.509 commonName is capped at 64 characters by ASN.1 (RFC 5280
+	   ub-common-name).  Organization names supplied by callers may be longer
+	   than that, so truncate on a UTF-8 character boundary instead of failing
+	   the whole keybag creation.  The full name is still carried separately
+	   (e.g. in the cloud configuration's OrganizationName field). */
+	char cn_buf[64 * 4 + 1];
+	cn_buf[0] = '\0';
+	if (organization_name && *organization_name) {
+		const unsigned char *p = (const unsigned char *)organization_name;
+		size_t out = 0;
+		size_t chars = 0;
+		while (p[0] && chars < 64) {
+			size_t clen = 1;
+			if ((p[0] & 0x80) == 0) clen = 1;
+			else if ((p[0] & 0xE0) == 0xC0) clen = 2;
+			else if ((p[0] & 0xF0) == 0xE0) clen = 3;
+			else if ((p[0] & 0xF8) == 0xF0) clen = 4;
+			if (out + clen >= sizeof(cn_buf)) break;
+			/* refuse to split a trailing multi-byte sequence */
+			{
+				size_t i;
+				int complete = 1;
+				for (i = 0; i < clen; i++) {
+					if (p[i] == '\0') { complete = 0; break; }
+				}
+				if (!complete) break;
+			}
+			memcpy(cn_buf + out, p, clen);
+			out += clen;
+			p += clen;
+			chars++;
+		}
+		cn_buf[out] = '\0';
+	}
+	if (cn_buf[0]
 	    && X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8,
-	                                 (const unsigned char *)organization_name,
+	                                 (const unsigned char *)cn_buf,
 	                                 -1, -1, 0) != 1) {
 		result = sid_fail(SID_E_CRYPTO, "could not set the certificate subject");
 		goto out;

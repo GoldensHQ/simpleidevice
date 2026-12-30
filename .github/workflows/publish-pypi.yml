@@ -374,9 +374,16 @@ jobs:
       name: pypi
       url: https://pypi.org/p/simpleidevice
     steps:
-      - name: Download artifacts
+      - name: Download sdist
         uses: actions/download-artifact@v4
         with:
+          name: sdist
+          path: dist
+          merge-multiple: true
+      - name: Download wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
           path: dist
           # Put all files directly in dist/. Without this, each artifact gets
           # its own subfolder and PyPI rejects the files.
