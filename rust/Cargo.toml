@@ -1,6 +1,6 @@
 [package]
 name = "simpleidevice"
-version = "1.5.0"
+version = "1.5.1"
 authors = ["awesomenull-dev <idrustamgames@gmail.com>"]
 edition = "2021"
 description = "Rust FFI bindings to the simpleidevice high-level C API"
