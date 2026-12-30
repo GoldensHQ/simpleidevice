@@ -144,7 +144,7 @@ jobs:
           # acquisition (15-minute queue cancellation under capacity
           # constraints); macos-15 arm64 is the same toolchain for our
           # macosx_11_0 target without that wait.
-          - os: macos-15
+          - os: macos-latest
             plat: macosx_11_0_arm64
           - os: windows-latest
             plat: win_amd64
