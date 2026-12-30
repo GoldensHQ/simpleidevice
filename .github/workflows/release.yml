@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, macos-26-intel]
+        os: [windows-latest, macos-latest, macos-26-intel]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
