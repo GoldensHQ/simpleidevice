@@ -1,3 +1,10 @@
+Version 1.5.2
+~~~~~~~~~~~~~
+
+* Changes:
+  - Serialize native calls and close on device and AFC handles in the C core
+  - Device.close() waits for in-flight calls, fixing a use-after-free crash
+
 Version 1.5.1
 ~~~~~~~~~~~~~
 

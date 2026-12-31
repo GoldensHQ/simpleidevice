@@ -306,7 +306,7 @@ jobs:
             PYTHON=python
           fi
           # In the matrix we build only the wheel. SDist is built in a separate job
-          # in publish-pypi.yml to avoid duplicate filenames on PyPI.
+          # in release.yml to avoid duplicate filenames on PyPI.
           # Python 3.12+ doesn't bundle pip/setuptools — ensurepip first.
           $PYTHON -m ensurepip --upgrade 2>/dev/null || true
           $PYTHON -m pip install --upgrade setuptools wheel build
