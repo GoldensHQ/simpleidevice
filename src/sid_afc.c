@@ -28,6 +28,7 @@ struct sid_afc {
 	idevice_t native;
 	afc_client_t client;
 	house_arrest_client_t house_arrest;
+	sid_guard_t guard;
 };
 
 struct sid_transfer {
@@ -51,12 +52,17 @@ sid_afc_t *sid_afc_wrap(idevice_t native, afc_client_t client, house_arrest_clie
 	afc->native = native;
 	afc->client = client;
 	afc->house_arrest = ha;
+	sid_guard_init(&afc->guard);
 	return afc;
 }
 
 afc_client_t sid_afc_native(sid_afc_t *afc)
 {
-	return afc ? afc->client : NULL;
+	if (!afc) {
+		return NULL;
+	}
+	SID_GUARD_ACQUIRE(afc->guard, NULL);
+	return afc->client;
 }
 
 sid_error_t sid_afc_new(sid_device_t *device, sid_afc_t **afc)
@@ -71,6 +77,10 @@ sid_error_t sid_afc_new(sid_device_t *device, sid_afc_t **afc)
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_new: afc is NULL");
 	}
 	*afc = NULL;
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "sid_afc_new: device is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 
 	result = sid_device_take_service(device, AFC_SERVICE_NAME, 0, &service);
 	if (result != SID_E_SUCCESS) {
@@ -98,12 +108,14 @@ void sid_afc_free(sid_afc_t *afc)
 	if (!afc) {
 		return;
 	}
+	sid_guard_close(&afc->guard);
 	if (afc->client) {
 		afc_client_free(afc->client);
 	}
 	if (afc->house_arrest) {
 		house_arrest_client_free(afc->house_arrest);
 	}
+	sid_guard_destroy(&afc->guard);
 	free(afc);
 }
 
@@ -125,6 +137,7 @@ sid_error_t sid_afc_listdir(sid_afc_t *afc, const char *path, char ***entries)
 	if (!afc || !path || !entries) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_listdir: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*entries = NULL;
 
 	error = afc_read_directory(afc->client, path, &native);
@@ -188,6 +201,7 @@ sid_error_t sid_afc_read_file(sid_afc_t *afc,
 	if (!afc || !path || !data) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_read_file: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*data = NULL;
 	if (size) {
 		*size = 0;
@@ -255,6 +269,7 @@ sid_error_t sid_afc_write_file(sid_afc_t *afc,
 	if (!afc || !path || (!data && size > 0)) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_write_file: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	result = afc_open(afc->client, path, AFC_FOPEN_WRONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -293,6 +308,7 @@ sid_error_t sid_afc_read_to_file(sid_afc_t *afc,
 	if (!afc || !path || !local_path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_read_to_file: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	output = fopen(local_path, "wb");
 	if (!output) {
@@ -346,6 +362,7 @@ sid_error_t sid_afc_write_from_file(sid_afc_t *afc,
 	if (!afc || !path || !local_path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_write_from_file: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	input = fopen(local_path, "rb");
 	if (!input) {
@@ -385,6 +402,7 @@ sid_error_t sid_afc_remove(sid_afc_t *afc, const char *path)
 	if (!afc || !path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_remove: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	error = afc_remove_path(afc->client, path);
 	if (error != AFC_E_SUCCESS) {
 		return afc_failure(error, "could not remove", path);
@@ -400,6 +418,7 @@ sid_error_t sid_afc_remove_recursive(sid_afc_t *afc, const char *path)
 	if (!afc || !path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_remove_recursive: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	result = sid_afc_stat(afc, path, &info);
 	if (result != SID_E_SUCCESS) {
@@ -444,6 +463,7 @@ sid_error_t sid_afc_mkdir(sid_afc_t *afc, const char *path)
 	if (!afc || !path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_mkdir: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	error = afc_make_directory(afc->client, path);
 	if (error != AFC_E_SUCCESS && error != AFC_E_OBJECT_EXISTS) {
 		return afc_failure(error, "could not create directory", path);
@@ -460,6 +480,7 @@ sid_error_t sid_afc_mkdir_p(sid_afc_t *afc, const char *path)
 	if (!afc || !path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_mkdir_p: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	copy = strdup(path);
 	if (!copy) {
@@ -490,6 +511,7 @@ sid_error_t sid_afc_rename(sid_afc_t *afc, const char *from, const char *to)
 	if (!afc || !from || !to) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_rename: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	error = afc_rename_path(afc->client, from, to);
 	if (error != AFC_E_SUCCESS) {
 		return afc_failure(error, "could not rename", from);
@@ -508,6 +530,7 @@ sid_error_t sid_afc_stat(sid_afc_t *afc, const char *path, sid_afc_file_info_t *
 	if (!afc || !path || !info) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stat: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	memset(info, 0, sizeof(*info));
 
 	error = afc_get_file_info_plist(afc->client, path, &native);
@@ -554,6 +577,7 @@ sid_error_t sid_afc_exists(sid_afc_t *afc, const char *path, int *exists)
 	if (!afc || !path || !exists) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_exists: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*exists = 0;
 
 	error = afc_get_file_info_plist(afc->client, path, &native);
@@ -578,6 +602,10 @@ sid_error_t sid_afc_get_size(sid_afc_t *afc, const char *path, uint64_t *size)
 	if (!size) {
 		return sid_fail(SID_E_INVALID_ARG, "size output is NULL");
 	}
+	if (!afc) {
+		return sid_fail(SID_E_INVALID_ARG, "AFC connection is closed");
+	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	result = sid_afc_stat(afc, path, &info);
 	if (result != SID_E_SUCCESS) {
 		return result;
@@ -858,6 +886,7 @@ sid_error_t sid_afc_push(sid_afc_t *afc,
 	if (!afc || !local_path || !remote_path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_push: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	transfer.progress = progress;
 	transfer.user = user;
@@ -885,6 +914,7 @@ sid_error_t sid_afc_get_device_info(sid_afc_t *afc, sid_afc_device_info_t *info)
 	if (!afc || !info) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_get_device_info: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	memset(info, 0, sizeof(*info));
 
 	error = afc_get_device_info_plist(afc->client, &native);
@@ -936,6 +966,7 @@ sid_error_t sid_afc_get_link_target(sid_afc_t *afc, const char *path, char **tar
 	if (!afc || !path || !target) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_get_link_target: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*target = NULL;
 
 	error = afc_get_file_info_plist(afc->client, path, &native);
@@ -960,6 +991,7 @@ sid_error_t sid_afc_stream_open(sid_afc_t *afc, const char *path, int mode, uint
 	if (!afc || !path || !handle) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_open: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	file_mode = mode == 4 ? AFC_FOPEN_WRONLY : AFC_FOPEN_RDONLY;
 	error = afc_file_open(afc->client, path, file_mode, handle);
 	if (error != AFC_E_SUCCESS) {
@@ -975,6 +1007,7 @@ sid_error_t sid_afc_stream_read(sid_afc_t *afc, uint64_t handle, void *buffer, u
 	if (!afc || !buffer || !read_bytes) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_read: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*read_bytes = 0;
 	error = afc_file_read(afc->client, handle, (char *)buffer, length, read_bytes);
 	if (error != AFC_E_SUCCESS) {
@@ -990,6 +1023,7 @@ sid_error_t sid_afc_stream_write(sid_afc_t *afc, uint64_t handle, const void *bu
 	if (!afc || !buffer || !written_bytes) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_write: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	*written_bytes = 0;
 	error = afc_file_write(afc->client, handle, (const char *)buffer, length, written_bytes);
 	if (error != AFC_E_SUCCESS) {
@@ -1005,6 +1039,7 @@ sid_error_t sid_afc_stream_close(sid_afc_t *afc, uint64_t handle)
 	if (!afc) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_stream_close: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 	error = afc_file_close(afc->client, handle);
 	if (error != AFC_E_SUCCESS) {
 		return afc_failure(error, "could not close file", "");
@@ -1024,6 +1059,7 @@ sid_error_t sid_afc_pull(sid_afc_t *afc,
 	if (!afc || !remote_path || !local_path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_pull: invalid argument");
 	}
+	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
 	transfer.progress = progress;
 	transfer.user = user;

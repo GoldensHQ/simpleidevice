@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ctypes
+import functools
+import threading
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any, Optional
@@ -80,6 +82,24 @@ def device_list() -> list[DeviceEntry]:
     return list_devices()
 
 
+def _synchronized(method):
+    """Serialize native calls and ``close()`` on one ``Device``.
+
+    A native call can run on a worker thread while another thread closes the
+    device (a cancelled ``asyncio.to_thread`` keeps running, and its cleanup
+    calls ``close()`` right away). Freeing the native handle under an active
+    call corrupts the connection and ends in a segfault, so ``close()`` waits
+    for the in-flight call to finish.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
 class Device:
     """A connected device with a lazy lockdown session.
 
@@ -95,6 +115,7 @@ class Device:
         *,
         udid: Optional[str] = None,
     ):
+        self._lock = threading.RLock()
         self._handle = c_handle()
         target = serial if serial is not None else udid
         errors.check(
@@ -110,6 +131,7 @@ class Device:
     @classmethod
     def _from_handle(cls, handle: c_handle, connection: Connection) -> "Device":
         device = cls.__new__(cls)
+        device._lock = threading.RLock()
         device._handle = handle
         device._connection = connection
         device._services = []
@@ -146,6 +168,7 @@ class Device:
         return cls._from_handle(device_handle, Connection.NETWORK)
 
     # -- lifecycle ---------------------------------------------------------
+    @_synchronized
     def close(self) -> None:
         for service in reversed(self._services):
             try:
@@ -188,6 +211,7 @@ class Device:
 
     # -- identity ----------------------------------------------------------
     @property
+    @_synchronized
     def udid(self) -> str:
         raw = lib().sid_device_udid(self.handle)
         return raw.decode("utf-8", "replace") if raw else ""
@@ -197,10 +221,12 @@ class Device:
         return self.udid
 
     @property
+    @_synchronized
     def connection(self) -> Connection:
         return Connection(lib().sid_device_connection(self.handle))
 
     # -- lockdown ----------------------------------------------------------
+    @_synchronized
     def get_value(
         self,
         domain: Optional[str] = None,
@@ -221,6 +247,7 @@ class Device:
         )
         return to_python(node)
 
+    @_synchronized
     def get_info(self) -> dict[str, Any]:
         node = c_plist()
         errors.check(lib().sid_device_get_info(self.handle, ctypes.byref(node)))
@@ -230,6 +257,7 @@ class Device:
     def all_values(self) -> dict[str, Any]:
         return self.get_info()
 
+    @_synchronized
     def set_value(
         self,
         value: Any,
@@ -246,6 +274,7 @@ class Device:
         finally:
             owner.close()
 
+    @_synchronized
     def remove_value(self, domain: Optional[str] = None, key: Optional[str] = None) -> None:
         errors.check(
             lib().sid_device_remove_value(
@@ -253,6 +282,7 @@ class Device:
             )
         )
 
+    @_synchronized
     def query_type(self) -> str:
         raw = ctypes.c_char_p()
         errors.check(lib().sid_device_query_type(self.handle, ctypes.byref(raw)))
@@ -262,6 +292,7 @@ class Device:
             if raw.value:
                 lib().sid_free(raw)
 
+    @_synchronized
     def is_paired(self) -> bool:
         paired = c_int()
         errors.check(lib().sid_device_is_paired(self.handle, ctypes.byref(paired)))
@@ -294,15 +325,19 @@ class Device:
     def locked(self) -> bool:
         return self.is_locked()
 
+    @_synchronized
     def pair(self) -> None:
         errors.check(lib().sid_device_pair(self.handle))
 
+    @_synchronized
     def validate_pair(self) -> None:
         errors.check(lib().sid_device_validate_pair(self.handle))
 
+    @_synchronized
     def unpair(self) -> None:
         errors.check(lib().sid_device_unpair(self.handle))
 
+    @_synchronized
     def rp_pair_lockdown(self, host_name: str, pairing, timeout_ms: int = 30000):
         """RemotePairing pair-verify/setup over the lockdown channel.
 
@@ -314,6 +349,7 @@ class Device:
 
         return pair_lockdown(self, host_name, pairing, timeout_ms)
 
+    @_synchronized
     def start_service(
         self, identifier: str, *, escrow_bag: bool = False
     ) -> tuple[int, bool]:
@@ -335,6 +371,7 @@ class Device:
         )
         return int(port.value), bool(ssl_enabled.value)
 
+    @_synchronized
     def start_session(self, host_id: Optional[str] = None) -> tuple[str, bool]:
         """Starts a lockdown session; returns ``(session_id, ssl_enabled)``."""
         session_id = ctypes.c_char_p()
@@ -354,6 +391,7 @@ class Device:
                 lib().sid_free(session_id)
         return value, bool(ssl_enabled.value)
 
+    @_synchronized
     def stop_session(self, session_id: str) -> None:
         errors.check(lib().sid_device_stop_session(self.handle, _encode(session_id)))
 

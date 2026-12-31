@@ -16,6 +16,8 @@
 #include <simpleidevice/simpleidevice.h>
 #include <simpleidevice/pairing.h>
 
+#include <pthread.h>
+
 #include <libimobiledevice/libimobiledevice.h>
 #include <libimobiledevice/lockdown.h>
 #include <libimobiledevice/afc.h>
@@ -31,12 +33,42 @@
 #include <libimobiledevice/heartbeat.h>
 #include <libimobiledevice/debugserver.h>
 
+/* Serializes native calls on one handle and keeps the handle alive until they
+ * finish. A call takes a reference and the recursive op mutex; close marks the
+ * handle closing, drops the owner's reference and waits for every active call
+ * to leave before the caller frees the native resources. This keeps a worker
+ * thread from using a handle that another thread closed. */
+typedef struct sid_guard {
+	pthread_mutex_t mutex;
+	int users;
+	int closing;
+} sid_guard_t;
+
+typedef struct sid_guard_scope {
+	sid_guard_t *guard;
+	int active;
+} sid_guard_scope_t;
+
+void sid_guard_init(sid_guard_t *guard);
+int sid_guard_enter(sid_guard_t *guard);
+void sid_guard_leave(sid_guard_t *guard);
+void sid_guard_close(sid_guard_t *guard);
+void sid_guard_destroy(sid_guard_t *guard);
+void sid_guard_scope_release(sid_guard_scope_t *scope);
+
+#define SID_GUARD_ACQUIRE(guard, failed) \
+	if (!sid_guard_enter(&(guard))) { \
+		return (failed); \
+	} \
+	sid_guard_scope_t _sid_guard_scope __attribute__((cleanup(sid_guard_scope_release))) = { &(guard), 1 }
+
 struct sid_device {
 	idevice_t native;
 	lockdownd_client_t lockdown;
 	char *udid;
 	sid_connection_t connection;
 	void *rsd;
+	sid_guard_t guard;
 };
 
 /** Records a formatted message as this thread's last error. */

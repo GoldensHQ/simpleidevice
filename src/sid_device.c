@@ -26,6 +26,82 @@
 
 #define SID_LABEL "simpleidevice"
 
+static pthread_mutex_t sid_guard_registry = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sid_guard_drained = PTHREAD_COND_INITIALIZER;
+
+void sid_guard_init(sid_guard_t *guard)
+{
+	pthread_mutexattr_t attributes;
+
+	pthread_mutexattr_init(&attributes);
+	pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE);
+	pthread_mutex_init(&guard->mutex, &attributes);
+	pthread_mutexattr_destroy(&attributes);
+	guard->users = 1;
+	guard->closing = 0;
+}
+
+int sid_guard_enter(sid_guard_t *guard)
+{
+	pthread_mutex_lock(&sid_guard_registry);
+	if (guard->closing) {
+		pthread_mutex_unlock(&sid_guard_registry);
+		return 0;
+	}
+	guard->users++;
+	pthread_mutex_unlock(&sid_guard_registry);
+
+	pthread_mutex_lock(&guard->mutex);
+
+	pthread_mutex_lock(&sid_guard_registry);
+	if (guard->closing) {
+		pthread_mutex_unlock(&sid_guard_registry);
+		pthread_mutex_unlock(&guard->mutex);
+		pthread_mutex_lock(&sid_guard_registry);
+		if (--guard->users == 0 && guard->closing) {
+			pthread_cond_broadcast(&sid_guard_drained);
+		}
+		pthread_mutex_unlock(&sid_guard_registry);
+		return 0;
+	}
+	pthread_mutex_unlock(&sid_guard_registry);
+	return 1;
+}
+
+void sid_guard_leave(sid_guard_t *guard)
+{
+	pthread_mutex_unlock(&guard->mutex);
+	pthread_mutex_lock(&sid_guard_registry);
+	if (--guard->users == 0 && guard->closing) {
+		pthread_cond_broadcast(&sid_guard_drained);
+	}
+	pthread_mutex_unlock(&sid_guard_registry);
+}
+
+void sid_guard_close(sid_guard_t *guard)
+{
+	pthread_mutex_lock(&sid_guard_registry);
+	guard->closing = 1;
+	guard->users--;
+	while (guard->users > 0) {
+		pthread_cond_wait(&sid_guard_drained, &sid_guard_registry);
+	}
+	pthread_mutex_unlock(&sid_guard_registry);
+}
+
+void sid_guard_destroy(sid_guard_t *guard)
+{
+	pthread_mutex_destroy(&guard->mutex);
+}
+
+void sid_guard_scope_release(sid_guard_scope_t *scope)
+{
+	if (scope->active) {
+		scope->active = 0;
+		sid_guard_leave(scope->guard);
+	}
+}
+
 struct sid_device_list {
 	char **udids;
 	sid_connection_t *connections;
@@ -202,6 +278,7 @@ sid_error_t sid_device_new(sid_device_t **device,
 	result->udid = native_udid;
 	result->connection = (connection == SID_CONNECTION_NETWORK) ? SID_CONNECTION_NETWORK
 	                                                            : SID_CONNECTION_USB;
+	sid_guard_init(&result->guard);
 
 	*device = result;
 	return SID_E_SUCCESS;
@@ -212,6 +289,7 @@ void sid_device_free(sid_device_t *device)
 	if (!device) {
 		return;
 	}
+	sid_guard_close(&device->guard);
 	if (device->lockdown) {
 		lockdownd_client_free(device->lockdown);
 	}
@@ -222,6 +300,7 @@ void sid_device_free(sid_device_t *device)
 		sid_rsd_free((sid_rsd_t *)device->rsd);
 	}
 	free(device->udid);
+	sid_guard_destroy(&device->guard);
 	free(device);
 }
 
@@ -288,6 +367,7 @@ sid_error_t sid_device_new_rsd(sid_tunnel_t *tunnel, sid_device_t **device)
 	result->native = native;
 	result->connection = SID_CONNECTION_NETWORK;
 	result->rsd = rsd;
+	sid_guard_init(&result->guard);
 	*device = result;
 	return SID_E_SUCCESS;
 }
@@ -351,23 +431,36 @@ sid_error_t sid_device_new_tcp(const char *host,
 	}
 	result->native = native;
 	result->connection = SID_CONNECTION_NETWORK;
+	sid_guard_init(&result->guard);
 	*device = result;
 	return SID_E_SUCCESS;
 }
 
 const char *sid_device_udid(const sid_device_t *device)
 {
-	return device ? device->udid : NULL;
+	if (!device) {
+		return NULL;
+	}
+	SID_GUARD_ACQUIRE(((sid_device_t *)device)->guard, NULL);
+	return device->udid;
 }
 
 sid_connection_t sid_device_connection(const sid_device_t *device)
 {
-	return device ? device->connection : SID_CONNECTION_ANY;
+	if (!device) {
+		return SID_CONNECTION_ANY;
+	}
+	SID_GUARD_ACQUIRE(((sid_device_t *)device)->guard, SID_CONNECTION_ANY);
+	return device->connection;
 }
 
 idevice_t sid_device_native(sid_device_t *device)
 {
-	return device ? device->native : NULL;
+	if (!device) {
+		return NULL;
+	}
+	SID_GUARD_ACQUIRE(device->guard, NULL);
+	return device->native;
 }
 
 sid_error_t sid_device_ensure_lockdown(sid_device_t *device)
@@ -377,6 +470,7 @@ sid_error_t sid_device_ensure_lockdown(sid_device_t *device)
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	if (device->rsd) {
 		return SID_E_SUCCESS;
 	}
@@ -400,6 +494,7 @@ sid_error_t sid_device_ensure_lockdown_raw(sid_device_t *device)
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	if (device->rsd) {
 		return SID_E_SUCCESS;
 	}
@@ -464,6 +559,7 @@ sid_error_t sid_device_take_service(sid_device_t *device,
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 
 	if (device->rsd) {
 		const char *rsd_name = rsd_service_for_identifier(identifier);
@@ -522,6 +618,7 @@ sid_error_t sid_device_get_value(sid_device_t *device,
 	if (!device) {
 		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
 	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	if (device->rsd) {
 		return sid_rsd_lockdown_get_value((sid_rsd_t *)device->rsd, domain, key, value);
 	}
@@ -554,7 +651,11 @@ sid_error_t sid_device_set_value(sid_device_t *device,
 	if (!value) {
 		return sid_fail(SID_E_INVALID_ARG, "value is NULL");
 	}
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return sid_rsd_lockdown_set_value((sid_rsd_t *)device->rsd, domain, key, value);
 	}
 	result = sid_device_ensure_lockdown(device);
@@ -580,7 +681,11 @@ sid_error_t sid_device_remove_value(sid_device_t *device,
 	lockdownd_error_t error;
 	sid_error_t result;
 
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return sid_rsd_lockdown_remove_value((sid_rsd_t *)device->rsd, domain, key);
 	}
 	result = sid_device_ensure_lockdown(device);
@@ -613,7 +718,11 @@ sid_error_t sid_device_query_type(sid_device_t *device, char **type)
 		return sid_fail(SID_E_INVALID_ARG, "type output is NULL");
 	}
 	*type = NULL;
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		*type = strdup("com.apple.mobile.lockdown");
 		return *type ? SID_E_SUCCESS : sid_fail(SID_E_NO_MEMORY, "type allocation failed");
 	}
@@ -639,6 +748,10 @@ sid_error_t sid_device_start_service(sid_device_t *device,
 	lockdownd_service_descriptor_t service = NULL;
 	sid_error_t result;
 
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	result = sid_device_take_service(device, identifier, 0, &service);
 	if (result != SID_E_SUCCESS) {
 		return result;
@@ -661,6 +774,10 @@ sid_error_t sid_device_start_service_with_escrow_bag(sid_device_t *device,
 	lockdownd_service_descriptor_t service = NULL;
 	sid_error_t result;
 
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	result = sid_device_take_service(device, identifier, 1, &service);
 	if (result != SID_E_SUCCESS) {
 		return result;
@@ -689,7 +806,11 @@ sid_error_t sid_device_pair(sid_device_t *device)
 	lockdownd_error_t error;
 	sid_error_t result;
 
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return SID_E_SUCCESS;
 	}
 	reset_lockdown(device);
@@ -711,7 +832,11 @@ sid_error_t sid_device_validate_pair(sid_device_t *device)
 {
 	sid_error_t result;
 
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return SID_E_SUCCESS;
 	}
 	reset_lockdown(device);
@@ -728,7 +853,11 @@ sid_error_t sid_device_unpair(sid_device_t *device)
 	lockdownd_error_t error;
 	sid_error_t result;
 
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return sid_fail(SID_E_NOT_SUPPORTED, "unpair is not available over RSD");
 	}
 	reset_lockdown(device);
@@ -755,7 +884,11 @@ sid_error_t sid_device_is_paired(sid_device_t *device, int *paired)
 		return sid_fail(SID_E_INVALID_ARG, "paired output is NULL");
 	}
 	*paired = 0;
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		*paired = 1;
 		return SID_E_SUCCESS;
 	}
@@ -779,7 +912,11 @@ sid_error_t sid_device_start_session(sid_device_t *device,
 	lockdownd_error_t error;
 	sid_error_t result;
 
-	if (device && device->rsd) {
+	if (!device) {
+		return sid_fail(SID_E_INVALID_ARG, "device handle is NULL");
+	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
+	if (device->rsd) {
 		return sid_fail(SID_E_NOT_SUPPORTED, "lockdown sessions are not used over RSD");
 	}
 	result = sid_device_ensure_lockdown(device);
@@ -802,6 +939,7 @@ sid_error_t sid_device_stop_session(sid_device_t *device, const char *session_id
 	if (!device || !device->lockdown) {
 		return sid_fail(SID_E_INVALID_ARG, "no lockdown session is open");
 	}
+	SID_GUARD_ACQUIRE(device->guard, sid_fail(SID_E_INVALID_ARG, "device is closed"));
 	error = lockdownd_stop_session(device->lockdown, session_id);
 	if (error != LOCKDOWN_E_SUCCESS) {
 		return sid_fail(sid_map_lockdown_error(error),
