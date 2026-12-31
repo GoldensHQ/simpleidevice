@@ -756,8 +756,13 @@ sid_error_t sid_tcp_adapter_new(sid_stream_t *tunnel,
 	}
 	if (pthread_create(&adapter->writer_thread, NULL, writer_main, adapter) != 0) {
 		adapter->closing = 1;
-		sid_stream_close(adapter->tunnel);
+		if (adapter->tunnel && adapter->tunnel->shutdown) {
+			adapter->tunnel->shutdown(adapter->tunnel);
+		}
 		pthread_join(adapter->reader_thread, NULL);
+		if (adapter->tunnel) {
+			sid_stream_close(adapter->tunnel);
+		}
 		pthread_mutex_destroy(&adapter->lock);
 		pthread_cond_destroy(&adapter->cond);
 		free(adapter);
@@ -968,7 +973,7 @@ ssize_t sid_tcp_read(sid_tcp_conn_t *conn, void *buffer, size_t length)
 void sid_tcp_close(sid_tcp_conn_t *conn)
 {
 	sid_tcp_adapter_t *adapter;
-	if (!conn) {
+	if (!conn || !conn->adapter) {
 		return;
 	}
 	adapter = conn->adapter;

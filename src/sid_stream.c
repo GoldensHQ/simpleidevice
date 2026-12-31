@@ -374,11 +374,70 @@ int sid_stream_tcp_connect_addr(const void *sockaddr_storage,
 }
 
 #if defined(HAVE_OPENSSL)
+#include <pthread.h>
+
+static int set_fd_nonblocking(int fd, int enable)
+{
+#ifdef _WIN32
+	u_long mode = enable ? 1 : 0;
+	return ioctlsocket((SOCKET)fd, FIONBIO, &mode) == 0 ? 0 : -1;
+#else
+	int flags = fcntl(fd, F_GETFL, 0);
+	if (flags < 0) {
+		return -1;
+	}
+	if (enable) {
+		flags |= O_NONBLOCK;
+	} else {
+		flags &= ~O_NONBLOCK;
+	}
+	return fcntl(fd, F_SETFL, flags) < 0 ? -1 : 0;
+#endif
+}
+
+static int wait_fd_ready(int fd, int want_write, int timeout_ms)
+{
+#ifdef _WIN32
+	fd_set fds;
+	struct timeval tv;
+	int rc;
+
+	FD_ZERO(&fds);
+	FD_SET((SOCKET)fd, &fds);
+	tv.tv_sec = timeout_ms / 1000;
+	tv.tv_usec = (timeout_ms % 1000) * 1000;
+	do {
+		rc = select(0, want_write ? NULL : &fds, want_write ? &fds : NULL, NULL, &tv);
+	} while (rc < 0 && WSAGetLastError() == WSAEINTR);
+	return rc < 0 ? -1 : rc;
+#else
+	struct pollfd pfd;
+	int rc;
+
+	pfd.fd = fd;
+	pfd.events = want_write ? POLLOUT : POLLIN;
+	pfd.revents = 0;
+	do {
+		rc = poll(&pfd, 1, timeout_ms);
+	} while (rc < 0 && errno == EINTR);
+	if (rc < 0) {
+		return -1;
+	}
+	if (rc > 0 && (pfd.revents & POLLNVAL)) {
+		return -1;
+	}
+	return rc;
+#endif
+}
+
 struct tls_psk_stream {
 	sid_stream_t stream;
 	SSL_CTX *ctx;
 	SSL *ssl;
 	int fd;
+	int closed;
+	pthread_mutex_t io_lock;
+	pthread_mutex_t write_lock;
 };
 
 static unsigned int psk_client_cb(SSL *ssl,
@@ -403,15 +462,37 @@ static unsigned int psk_client_cb(SSL *ssl,
 static int tls_read(sid_stream_t *stream, void *buffer, size_t length)
 {
 	struct tls_psk_stream *tls = (struct tls_psk_stream *)stream->context;
-	int result;
 
-	do {
+	for (;;) {
+		int result;
+		int err;
+		int saved_errno;
+
+		pthread_mutex_lock(&tls->io_lock);
+		if (tls->closed) {
+			pthread_mutex_unlock(&tls->io_lock);
+			return -1;
+		}
 		result = SSL_read(tls->ssl, buffer, (int)(length > 0x7fffffff ? 0x7fffffff : length));
-	} while (result <= 0 && SSL_get_error(tls->ssl, result) == SSL_ERROR_WANT_READ && errno == EINTR);
-	if (result > 0) {
-		return result;
+		if (result > 0) {
+			pthread_mutex_unlock(&tls->io_lock);
+			return result;
+		}
+		err = SSL_get_error(tls->ssl, result);
+		saved_errno = errno;
+		pthread_mutex_unlock(&tls->io_lock);
+
+		if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+			if (wait_fd_ready(tls->fd, err == SSL_ERROR_WANT_WRITE, 100) < 0) {
+				return -1;
+			}
+			continue;
+		}
+		if (err == SSL_ERROR_SYSCALL && saved_errno == EINTR) {
+			continue;
+		}
+		return -1;
 	}
-	return -1;
 }
 
 static int tls_write(sid_stream_t *stream, const void *buffer, size_t length)
@@ -420,21 +501,56 @@ static int tls_write(sid_stream_t *stream, const void *buffer, size_t length)
 	const uint8_t *data = (const uint8_t *)buffer;
 	size_t done = 0;
 
+	pthread_mutex_lock(&tls->write_lock);
 	while (done < length) {
 		int chunk = (int)((length - done) > 16384 ? 16384 : (length - done));
-		int result = SSL_write(tls->ssl, data + done, chunk);
-		if (result <= 0) {
+		int result;
+		int err;
+		int saved_errno;
+
+		pthread_mutex_lock(&tls->io_lock);
+		if (tls->closed) {
+			pthread_mutex_unlock(&tls->io_lock);
+			pthread_mutex_unlock(&tls->write_lock);
 			return -1;
 		}
-		done += (size_t)result;
+		result = SSL_write(tls->ssl, data + done, chunk);
+		if (result > 0) {
+			done += (size_t)result;
+			pthread_mutex_unlock(&tls->io_lock);
+			continue;
+		}
+		err = SSL_get_error(tls->ssl, result);
+		saved_errno = errno;
+		pthread_mutex_unlock(&tls->io_lock);
+
+		if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+			if (wait_fd_ready(tls->fd, err == SSL_ERROR_WANT_WRITE, 100) < 0) {
+				pthread_mutex_unlock(&tls->write_lock);
+				return -1;
+			}
+			continue;
+		}
+		if (err == SSL_ERROR_SYSCALL && saved_errno == EINTR) {
+			continue;
+		}
+		pthread_mutex_unlock(&tls->write_lock);
+		return -1;
 	}
+	pthread_mutex_unlock(&tls->write_lock);
 	return 0;
 }
 
 static void tls_shutdown(sid_stream_t *stream)
 {
 	struct tls_psk_stream *tls = (struct tls_psk_stream *)stream->context;
-	if (tls && !SID_SOCKET_INVALID(tls->fd)) {
+	if (!tls) {
+		return;
+	}
+	pthread_mutex_lock(&tls->io_lock);
+	tls->closed = 1;
+	pthread_mutex_unlock(&tls->io_lock);
+	if (!SID_SOCKET_INVALID(tls->fd)) {
 #ifdef _WIN32
 		shutdown((SOCKET)tls->fd, SD_BOTH);
 #else
@@ -456,6 +572,8 @@ static void tls_destroy(sid_stream_t *stream)
 		if (!SID_SOCKET_INVALID(tls->fd)) {
 			sid_close_socket(tls->fd);
 		}
+		pthread_mutex_destroy(&tls->io_lock);
+		pthread_mutex_destroy(&tls->write_lock);
 	}
 	free(stream);
 }
@@ -466,6 +584,7 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 	SSL_CTX *ctx = NULL;
 	SSL *ssl = NULL;
 	uint8_t *key_copy = NULL;
+	int locks_init = 0;
 
 	if (SID_SOCKET_INVALID(fd) || !psk || !out) {
 		if (!SID_SOCKET_INVALID(fd)) {
@@ -480,6 +599,18 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 		return -1;
 	}
 	tls->fd = fd;
+	if (pthread_mutex_init(&tls->io_lock, NULL) != 0) {
+		sid_close_socket(fd);
+		free(tls);
+		return -1;
+	}
+	if (pthread_mutex_init(&tls->write_lock, NULL) != 0) {
+		pthread_mutex_destroy(&tls->io_lock);
+		sid_close_socket(fd);
+		free(tls);
+		return -1;
+	}
+	locks_init = 1;
 	ctx = SSL_CTX_new(TLS_client_method());
 	if (!ctx) {
 		goto fail;
@@ -487,6 +618,7 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 	tls->ctx = ctx;
 	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
 	SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+	SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 	if (SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1
 	    || SSL_CTX_set_max_proto_version(ctx, TLS1_2_VERSION) != 1) {
 		goto fail;
@@ -516,6 +648,11 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 		              ERR_error_string(ERR_get_error(), NULL));
 		goto fail;
 	}
+	SSL_set_ex_data(ssl, 0, NULL);
+	SSL_CTX_set_ex_data(ctx, 0, NULL);
+	if (set_fd_nonblocking(fd, 1) != 0) {
+		goto fail;
+	}
 	tls->stream.read = tls_read;
 	tls->stream.write = tls_write;
 	tls->stream.shutdown = tls_shutdown;
@@ -526,13 +663,19 @@ int sid_stream_tls_psk(int fd, const uint8_t psk[32], sid_stream_t **out)
 	return 0;
 fail:
 	if (ssl) {
+		SSL_set_ex_data(ssl, 0, NULL);
 		SSL_free(ssl);
 	}
 	if (ctx) {
+		SSL_CTX_set_ex_data(ctx, 0, NULL);
 		SSL_CTX_free(ctx);
 	}
 	sid_close_socket(fd);
 	free(key_copy);
+	if (locks_init) {
+		pthread_mutex_destroy(&tls->io_lock);
+		pthread_mutex_destroy(&tls->write_lock);
+	}
 	free(tls);
 	return -1;
 }
