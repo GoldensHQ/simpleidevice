@@ -37,7 +37,7 @@ func takeSIDData(_ pointer: UnsafeMutableRawPointer?, size: UInt64) -> Data {
 }
 
 /// Builds a NULL-terminated C string array for the duration of `body`.
-func withCStringArray<T>(_ values: [String], _ body: (UnsafePointer<UnsafePointer<CChar>?>?) throws -> T) rethrows -> T {
+func withCStringArray<T>(_ values: [String], _ body: (UnsafeMutablePointer<UnsafePointer<CChar>?>?) throws -> T) rethrows -> T {
     var pointers: [UnsafeMutablePointer<CChar>?] = []
     pointers.reserveCapacity(values.count + 1)
     for value in values {
@@ -49,7 +49,7 @@ func withCStringArray<T>(_ values: [String], _ body: (UnsafePointer<UnsafePointe
             free(pointer)
         }
     }
-    return try pointers.withUnsafeBufferPointer { buffer in
+    return try pointers.withUnsafeMutableBufferPointer { buffer in
         let base = buffer.baseAddress!.withMemoryRebound(to: UnsafePointer<CChar>?.self, capacity: values.count + 1) {
             $0
         }

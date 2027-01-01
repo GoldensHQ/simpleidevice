@@ -38,7 +38,7 @@ public final class FileRelayService: ClosedByDevice {
             try sidCheck(sid_file_relay_request_sources(try rawHandle, array, &connection, timeoutMs))
         }
         guard let connection else {
-            throw SimpleIDeviceError(code: SID_E_UNKNOWN_ERROR, message: "file relay returned no connection")
+            throw SimpleIDeviceError(code: SID_E_UNKNOWN, message: "file relay returned no connection")
         }
         return OpaquePointer(connection)
     }
