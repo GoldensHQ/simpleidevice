@@ -243,7 +243,7 @@ bool HttpClient::request(const std::string& method, const std::string& url,
 	curl_easy_setopt(curl_, CURLOPT_WRITEDATA, out ? &out->body : nullptr);
 	curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, write_header);
 	curl_easy_setopt(curl_, CURLOPT_HEADERDATA, out ? &out->headers : nullptr);
-	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.5.2");
+	curl_easy_setopt(curl_, CURLOPT_USERAGENT, "simpleidevice/1.5.3");
 	/* Let curl negotiate gzip and decompress it transparently. */
 	curl_easy_setopt(curl_, CURLOPT_ACCEPT_ENCODING, "");
 	curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 1L);

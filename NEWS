@@ -1,3 +1,10 @@
+Version 1.5.3
+~~~~~~~~~~~~~
+
+* Changes:
+  - Optimize TCP stack, AFC, backup2 and property list service throughput
+  - Fix Swift wrapper compile errors (SID_E_UNKNOWN name and mutable buffer pointer)
+
 Version 1.5.2
 ~~~~~~~~~~~~~
 

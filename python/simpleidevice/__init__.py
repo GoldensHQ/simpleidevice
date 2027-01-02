@@ -21,7 +21,7 @@ Nothing in this package spawns a subprocess: backup and restore run in-process
 through the same engine the ``idevicebackup2`` tool drives.
 """
 
-__version__ = "1.5.2"
+__version__ = "1.5.3"
 
 import importlib
 
