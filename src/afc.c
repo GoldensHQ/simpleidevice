@@ -249,14 +249,16 @@ static afc_error_t afc_dispatch_packet(afc_client_t client, uint64_t operation, 
  *
  * @return AFC_E_SUCCESS on success or an AFC_E_* error value.
  */
-static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t *bytes_recv)
+static afc_error_t afc_receive_data_into(afc_client_t client, char **bytes, uint32_t *bytes_recv, char *direct, uint32_t direct_cap)
 {
 	AFCPacket header;
 	uint32_t entire_len = 0;
 	uint32_t this_len = 0;
 	uint32_t current_count = 0;
 	uint64_t param1 = -1;
+	char stack_buf[512];
 	char *buf = NULL;
+	int heap_buf = 0;
 	uint32_t recv_len = 0;
 
 	if (bytes_recv) {
@@ -317,26 +319,65 @@ static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t 
 	entire_len = (uint32_t)header.entire_length - sizeof(AFCPacket);
 	this_len = (uint32_t)header.this_length - sizeof(AFCPacket);
 
-	buf = (char*)malloc(entire_len);
-	if (!buf) {
-		debug_info("Failed to allocate %u bytes for packet buffer", entire_len);
-		return AFC_E_NO_MEM;
+	/* Fast path: file data goes straight into the caller's buffer without a
+	 * heap allocation and an extra copy of the whole payload. */
+	if (direct && header.operation == AFC_OP_DATA && entire_len <= direct_cap) {
+		if (this_len > 0) {
+			recv_len = 0;
+			err = service_to_afc_error(service_receive(client->parent, direct, this_len, &recv_len));
+			if (err != AFC_E_SUCCESS) {
+				return err;
+			}
+			if (recv_len <= 0) {
+				return (err == AFC_E_SUCCESS) ? AFC_E_NOT_ENOUGH_DATA : err;
+			}
+			if (recv_len < this_len) {
+				return (err == AFC_E_SUCCESS) ? AFC_E_END_OF_DATA : err;
+			}
+		}
+		current_count = this_len;
+		while (current_count < entire_len) {
+			recv_len = 0;
+			err = service_to_afc_error(service_receive(client->parent, direct + current_count, entire_len - current_count, &recv_len));
+			if (err != AFC_E_SUCCESS) {
+				return err;
+			}
+			if (recv_len <= 0) {
+				return (err == AFC_E_SUCCESS) ? AFC_E_END_OF_DATA : err;
+			}
+			current_count += recv_len;
+		}
+		if (bytes_recv) {
+			*bytes_recv = current_count;
+		}
+		return AFC_E_SUCCESS;
+	}
+
+	if (entire_len <= sizeof(stack_buf)) {
+		buf = stack_buf;
+	} else {
+		buf = (char*)malloc(entire_len);
+		if (!buf) {
+			debug_info("Failed to allocate %u bytes for packet buffer", entire_len);
+			return AFC_E_NO_MEM;
+		}
+		heap_buf = 1;
 	}
 	if (this_len > 0) {
 		recv_len = 0;
 		err = service_to_afc_error(service_receive(client->parent, buf, this_len, &recv_len));
 		if (err != AFC_E_SUCCESS) {
-			free(buf);
+			if (heap_buf) free(buf);
 			debug_info("Failed to receive data: %s (%d)", afc_strerror(err), err);
 			return err;
 		}
 		if (recv_len <= 0) {
-			free(buf);
+			if (heap_buf) free(buf);
 			debug_info("Did not get packet contents!");
 			return (err == AFC_E_SUCCESS) ? AFC_E_NOT_ENOUGH_DATA : err;
 		}
 		if (recv_len < this_len) {
-			free(buf);
+			if (heap_buf) free(buf);
 			debug_info("Could not receive this_len=%d bytes", this_len);
 			return (err == AFC_E_SUCCESS) ? AFC_E_END_OF_DATA : err;
 		}
@@ -359,7 +400,7 @@ static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t 
 			current_count += recv_len;
 		}
 		if (current_count < entire_len) {
-			free(buf);
+			if (heap_buf) free(buf);
 			debug_info("ERROR: Could not receive entire packet (read %i/%i)", current_count, entire_len);
 			return (err == AFC_E_SUCCESS) ? AFC_E_END_OF_DATA : err;
 		}
@@ -385,8 +426,7 @@ static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t 
 
 		if (param1 != AFC_E_SUCCESS) {
 			/* error status */
-			/* free buffer */
-			free(buf);
+			if (heap_buf) free(buf);
 			return (afc_error_t)param1;
 		}
 	} else if (header.operation == AFC_OP_DATA) {
@@ -400,7 +440,7 @@ static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t 
 		debug_info("got a tell response, position=%lld", param1);
 	} else {
 		/* unknown operation code received */
-		free(buf);
+		if (heap_buf) free(buf);
 
 		debug_info("WARNING: Unknown operation code received 0x%llx param1=%lld", header.operation, param1);
 #ifndef _WIN32
@@ -411,13 +451,31 @@ static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t 
 	}
 
 	if (bytes) {
-		*bytes = buf;
-	} else {
+		if (heap_buf) {
+			*bytes = buf;
+		} else {
+			char *copy = (char*)malloc(current_count ? current_count : 1);
+			if (!copy) {
+				return AFC_E_NO_MEM;
+			}
+			if (current_count) {
+				memcpy(copy, buf, current_count);
+			}
+			*bytes = copy;
+		}
+	} else if (heap_buf) {
 		free(buf);
 	}
 
-	*bytes_recv = current_count;
+	if (bytes_recv) {
+		*bytes_recv = current_count;
+	}
 	return AFC_E_SUCCESS;
+}
+
+static afc_error_t afc_receive_data(afc_client_t client, char **bytes, uint32_t *bytes_recv)
+{
+	return afc_receive_data_into(client, bytes, bytes_recv, NULL, 0);
 }
 
 /**
@@ -935,7 +993,7 @@ afc_error_t afc_file_read(afc_client_t client, uint64_t handle, char *data, uint
 		return ret;
 	}
 	/* Receive the data */
-	ret = afc_receive_data(client, &input, &bytes_loc);
+	ret = afc_receive_data_into(client, &input, &bytes_loc, data, length);
 	debug_info("afc_receive_data returned error: %d", ret);
 	debug_info("bytes returned: %i", bytes_loc);
 	if (ret != AFC_E_SUCCESS) {
@@ -943,10 +1001,10 @@ afc_error_t afc_file_read(afc_client_t client, uint64_t handle, char *data, uint
 		afc_unlock(client);
 		return ret;
 	}
-	if (bytes_loc > length || (bytes_loc && !input)) {
+	if (bytes_loc > length) {
 		free(input);
 		afc_unlock(client);
-		return bytes_loc > length ? AFC_E_TOO_MUCH_DATA : AFC_E_NOT_ENOUGH_DATA;
+		return AFC_E_TOO_MUCH_DATA;
 	}
 	if (input) {
 		debug_info("%d", bytes_loc);
@@ -990,16 +1048,16 @@ afc_error_t afc_file_read_with_offset(afc_client_t client, uint64_t handle, uint
 		return ret;
 	}
 	/* Receive the data */
-	ret = afc_receive_data(client, &input, &bytes_loc);
+	ret = afc_receive_data_into(client, &input, &bytes_loc, data, length);
 	if (ret != AFC_E_SUCCESS) {
 		free(input);
 		afc_unlock(client);
 		return ret;
 	}
-	if (bytes_loc > length || (bytes_loc && !input)) {
+	if (bytes_loc > length) {
 		free(input);
 		afc_unlock(client);
-		return bytes_loc > length ? AFC_E_TOO_MUCH_DATA : AFC_E_NOT_ENOUGH_DATA;
+		return AFC_E_TOO_MUCH_DATA;
 	}
 	if (input) {
 		memcpy(data, input, bytes_loc);

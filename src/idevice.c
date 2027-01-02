@@ -37,6 +37,7 @@
 #else
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #endif
 
 #include <usbmuxd.h>
@@ -551,6 +552,8 @@ userpref_error_t idevice_get_pair_record(idevice_t device, plist_t *pair_record)
 	return userpref_read_pair_record(device->udid, pair_record);
 }
 
+static void tune_device_socket(int fd);
+
 idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connection_t *connection)
 {
 	if (!device) {
@@ -595,6 +598,7 @@ idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connect
 			}
 			return IDEVICE_E_UNKNOWN_ERROR;
 		}
+		tune_device_socket(sfd);
 		idevice_connection_t new_connection = (idevice_connection_t)calloc(1, sizeof(struct idevice_connection_private));
 		new_connection->type = CONNECTION_USBMUXD;
 		new_connection->data = (void*)(uintptr_t)sfd;
@@ -640,6 +644,7 @@ idevice_error_t idevice_connect(idevice_t device, uint16_t port, idevice_connect
 			return IDEVICE_E_NO_DEVICE;
 		}
 
+		tune_device_socket(sfd);
 		idevice_connection_t new_connection = (idevice_connection_t)calloc(1, sizeof(struct idevice_connection_private));
 		new_connection->type = CONNECTION_NETWORK;
 		new_connection->data = (void*)(uintptr_t)sfd;
@@ -696,6 +701,25 @@ idevice_error_t idevice_disconnect(idevice_connection_t connection)
 /**
  * Internally used function to send raw data over the given connection.
  */
+/* Low-latency, high-throughput settings for the usbmuxd/device socket.  The
+ * protocols here are request/response with small headers followed by large
+ * payloads; without TCP_NODELAY the second segment can wait on a delayed ACK,
+ * and small default socket buffers throttle bulk transfers. */
+static void tune_device_socket(int fd)
+{
+	int one = 1;
+	int buf_size = 1024 * 1024;
+#ifdef _WIN32
+	setsockopt((SOCKET)fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
+	setsockopt((SOCKET)fd, SOL_SOCKET, SO_SNDBUF, (const char *)&buf_size, sizeof(buf_size));
+	setsockopt((SOCKET)fd, SOL_SOCKET, SO_RCVBUF, (const char *)&buf_size, sizeof(buf_size));
+#else
+	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buf_size, sizeof(buf_size));
+	setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buf_size, sizeof(buf_size));
+#endif
+}
+
 static idevice_error_t internal_connection_send(idevice_connection_t connection, const char *data, uint32_t len, uint32_t *sent_bytes)
 {
 	if (!connection || !data) {

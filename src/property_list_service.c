@@ -130,16 +130,32 @@ static property_list_service_error_t internal_plist_send(property_list_service_c
 
 	nlen = htobe32(length);
 	debug_info("sending %d bytes", length);
-	service_send(client->parent, (const char*)&nlen, sizeof(nlen), &bytes);
-	if (bytes == sizeof(nlen)) {
-		service_send(client->parent, content, length, &bytes);
-		if (bytes > 0) {
-			debug_info("sent %d bytes", bytes);
-			debug_plist(plist);
-			if (bytes == length) {
+	{
+		/* One send for the 4-byte length and the plist body: one TLS record
+		 * and one syscall instead of two. */
+		uint32_t packet_len = length + sizeof(nlen);
+		char *packet = (char*)malloc(packet_len);
+		if (packet) {
+			memcpy(packet, &nlen, sizeof(nlen));
+			memcpy(packet + sizeof(nlen), content, length);
+			service_send(client->parent, packet, packet_len, &bytes);
+			free(packet);
+			if (bytes == packet_len) {
+				debug_info("sent %d bytes", bytes);
+				debug_plist(plist);
 				res = PROPERTY_LIST_SERVICE_E_SUCCESS;
-			} else {
-				debug_info("ERROR: Could not send all data (%d of %d)!", bytes, length);
+			} else if (bytes > 0) {
+				debug_info("ERROR: Could not send all data (%d of %u)!", bytes, packet_len);
+			}
+		} else {
+			service_send(client->parent, (const char*)&nlen, sizeof(nlen), &bytes);
+			if (bytes == sizeof(nlen)) {
+				service_send(client->parent, content, length, &bytes);
+				if (bytes == length) {
+					debug_info("sent %d bytes", bytes);
+					debug_plist(plist);
+					res = PROPERTY_LIST_SERVICE_E_SUCCESS;
+				}
 			}
 		}
 	}

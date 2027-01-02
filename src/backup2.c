@@ -834,13 +834,12 @@ static int errno_to_device_error(int errno_value)
 	}
 }
 
-static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char *backup_dir, const char *path, plist_t *errplist)
+static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char *backup_dir, const char *path, plist_t *errplist, char *buf)
 {
 	uint32_t nlen = 0;
 	uint32_t pathlen = strlen(path);
 	uint32_t bytes = 0;
 	char *localfile = string_build_path(backup_dir, path, NULL);
-	char *buf = malloc(FILE_TRANSFER_BUFFER_SIZE);
 #ifdef _WIN32
 	struct _stati64 fst;
 #else
@@ -918,36 +917,27 @@ static int mb2_handle_send_file(mobilebackup2_client_t mobilebackup2, const char
 		errcode = errno;
 		goto leave;
 	}
-	setvbuf(f, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
-
 	sent = 0;
 	do {
 		length = ((total-sent) < (long long)FILE_TRANSFER_BUFFER_SIZE) ? (uint32_t)(total-sent) : (uint32_t)FILE_TRANSFER_BUFFER_SIZE;
-		/* send data size (file size + 1) */
-		nlen = htobe32(length+1);
-		memcpy(buf, &nlen, sizeof(nlen));
-		buf[4] = CODE_FILE_DATA;
-		err = mobilebackup2_send_raw(mobilebackup2, (const char*)buf, 5, &bytes);
-		if (err != MOBILEBACKUP2_E_SUCCESS) {
-			goto leave_proto_err;
-		}
-		if (bytes != 5) {
-			goto leave_proto_err;
-		}
-
-		/* send file contents */
-		size_t r = fread(buf, 1, length, f);
+		/* Read the payload behind the 5-byte chunk header so header and data
+		 * leave in a single send/TLS record. */
+		size_t r = fread(buf + 5, 1, length, f);
 		if (r <= 0) {
 			sid_log_printf(2, "%s: read error\n", __func__);
 			errcode = errno;
 			goto leave;
 		}
-		err = mobilebackup2_send_raw(mobilebackup2, buf, r, &bytes);
+		/* send data size (payload length + 1) and code + file contents */
+		nlen = htobe32((uint32_t)r+1);
+		memcpy(buf, &nlen, sizeof(nlen));
+		buf[4] = CODE_FILE_DATA;
+		err = mobilebackup2_send_raw(mobilebackup2, (const char*)buf, 5 + (uint32_t)r, &bytes);
 		if (err != MOBILEBACKUP2_E_SUCCESS) {
 			goto leave_proto_err;
 		}
-		if (bytes != (uint32_t)r) {
-			sid_log_printf(0, "Error: sent only %d of %d bytes\n", bytes, (int)r);
+		if (bytes != 5 + (uint32_t)r) {
+			sid_log_printf(0, "Error: sent only %d of %d bytes\n", bytes, 5 + (int)r);
 			goto leave_proto_err;
 		}
 		sent += r;
@@ -991,7 +981,6 @@ leave_proto_err:
 	if (f)
 		fclose(f);
 	free(localfile);
-	free(buf);
 	return result;
 }
 
@@ -1001,8 +990,15 @@ static void mb2_handle_send_files(mobilebackup2_client_t mobilebackup2, plist_t 
 	uint32_t i = 0;
 	uint32_t sent;
 	plist_t errplist = NULL;
+	char *buf = NULL;
 
 	if (!message || (plist_get_node_type(message) != PLIST_ARRAY) || (plist_array_get_size(message) < 2) || !backup_dir) return;
+
+	buf = malloc(FILE_TRANSFER_BUFFER_SIZE + 5);
+	if (!buf) {
+		sid_log_printf(0, "%s: Out of memory\n", __func__);
+		return;
+	}
 
 	plist_t files = plist_array_get_item(message, 1);
 	cnt = plist_array_get_size(files);
@@ -1017,7 +1013,7 @@ static void mb2_handle_send_files(mobilebackup2_client_t mobilebackup2, plist_t 
 		if (!str)
 			continue;
 
-		if (mb2_handle_send_file(mobilebackup2, backup_dir, str, &errplist) < 0) {
+		if (mb2_handle_send_file(mobilebackup2, backup_dir, str, &errplist, buf) < 0) {
 			free(str);
 			//sid_log_printf(0, "Error when sending file '%s' to device\n", str);
 			// TODO: perhaps we can continue, we've got a multi status response?!
@@ -1025,6 +1021,7 @@ static void mb2_handle_send_files(mobilebackup2_client_t mobilebackup2, plist_t 
 		}
 		free(str);
 	}
+	free(buf);
 
 	/* send terminating 0 dword */
 	uint32_t zero = 0;
@@ -1241,7 +1238,6 @@ static int mb2_handle_receive_files(mobilebackup2_client_t mobilebackup2, plist_
 				sid_log_printf(0, "Error opening '%s' for writing: %s\n", bname, errdesc);
 				break;
 			}
-			setvbuf(f, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 		} else {
 			mb2_touch_placeholder(bname);
 		}
@@ -1448,7 +1444,6 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 		free(buf);
 		return;
 	}
-	setvbuf(from, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 
 	/* open destination file */
 	if ((to = fopen(dst, "wb")) == NULL) {
@@ -1457,7 +1452,6 @@ static void mb2_copy_file_by_path(const char *src, const char *dst)
 		free(buf);
 		return;
 	}
-	setvbuf(to, NULL, _IOFBF, FILE_TRANSFER_BUFFER_SIZE);
 
 	/* copy the file */
 	while ((length = fread(buf, 1, FILE_TRANSFER_BUFFER_SIZE, from)) != 0) {

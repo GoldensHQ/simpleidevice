@@ -32,20 +32,30 @@
 #define TCP_MAX_REORDER 64
 #define TCP_MAX_REORDER_BYTES (4 * 1024 * 1024)
 #define TCP_MSS 1220
+#define TCP_MAX_MSS_SEND 16324
+#define TCP_TX_BATCH (16 * 1024)
 #define TCP_INITIAL_RTO_MS 200
 #define TCP_MAX_RETRIES 8
+#define TCP_WRITER_IDLE_MS 50
 
 typedef struct tcp_segment {
 	uint32_t seq;
 	size_t length;
-	uint8_t *data;
 	uint64_t sent_ms;
 	int retries;
 } tcp_segment_t;
 
+typedef struct byte_ring {
+	uint8_t *data;
+	size_t cap;
+	size_t head;
+	size_t len;
+} byte_ring_t;
+
 struct sid_tcp_conn {
 	sid_tcp_adapter_t *adapter;
 	struct sid_tcp_conn *next;
+	struct sid_tcp_conn *dead_next;
 	uint16_t host_port;
 	uint16_t peer_port;
 
@@ -63,13 +73,8 @@ struct sid_tcp_conn {
 	uint32_t peer_window;
 	uint16_t peer_mss;
 
-	uint8_t *read_buf;
-	size_t read_len;
-	size_t read_cap;
-
-	uint8_t *write_buf;
-	size_t write_len;
-	size_t write_cap;
+	byte_ring_t read_ring;
+	byte_ring_t write_ring;
 
 	tcp_segment_t unacked[TCP_MAX_UNACKED];
 	size_t unacked_count;
@@ -96,7 +101,11 @@ struct sid_tcp_adapter {
 	int threads_started;
 	int closing;
 
+	uint8_t *tx_buf;
+	size_t tx_len;
+
 	sid_tcp_conn_t *conns;
+	sid_tcp_conn_t *dead_conns;
 };
 
 static uint64_t now_ms(void)
@@ -187,47 +196,152 @@ static int reserve_buffer(uint8_t **buffer, size_t *cap, size_t needed)
 	return 0;
 }
 
-static int append_to_conn(sid_tcp_conn_t *conn, const uint8_t *data, size_t length)
+static void ring_free(byte_ring_t *ring)
 {
-	if (length == 0) {
+	free(ring->data);
+	ring->data = NULL;
+	ring->cap = 0;
+	ring->head = 0;
+	ring->len = 0;
+}
+
+static int ring_reserve(byte_ring_t *ring, size_t extra)
+{
+	size_t needed;
+	size_t new_cap;
+	uint8_t *grown;
+
+	if (extra == 0 || ring->len + extra <= ring->cap) {
 		return 0;
 	}
-	if (reserve_buffer(&conn->read_buf, &conn->read_cap, conn->read_len + length) != 0) {
+	needed = ring->len + extra;
+	new_cap = ring->cap ? ring->cap : 4096;
+	while (new_cap < needed) {
+		new_cap *= 2;
+	}
+	grown = (uint8_t *)malloc(new_cap);
+	if (!grown) {
 		return -1;
 	}
-	memcpy(conn->read_buf + conn->read_len, data, length);
-	conn->read_len += length;
+	if (ring->len) {
+		size_t first = ring->cap - ring->head;
+		if (first > ring->len) {
+			first = ring->len;
+		}
+		memcpy(grown, ring->data + ring->head, first);
+		if (ring->len > first) {
+			memcpy(grown + first, ring->data, ring->len - first);
+		}
+	}
+	free(ring->data);
+	ring->data = grown;
+	ring->cap = new_cap;
+	ring->head = 0;
 	return 0;
 }
 
-static int send_tcp_segment_raw(sid_tcp_adapter_t *adapter,
-                                const uint8_t dst_ip[16],
-                                uint16_t src_port,
-                                uint16_t dst_port,
-                                uint32_t seq,
-                                uint32_t ack,
-                                uint8_t flags,
-                                uint16_t window,
-                                const uint8_t *payload,
-                                size_t payload_len)
+static int ring_append(byte_ring_t *ring, const uint8_t *src, size_t length)
 {
-	size_t header_len = 20;
-	size_t total_len;
-	uint8_t *packet;
+	size_t pos;
+	size_t first;
+
+	if (length == 0) {
+		return 0;
+	}
+	if (ring_reserve(ring, length) != 0) {
+		return -1;
+	}
+	pos = ring->head + ring->len;
+	if (pos >= ring->cap) {
+		pos -= ring->cap;
+	}
+	first = ring->cap - pos;
+	if (first > length) {
+		first = length;
+	}
+	memcpy(ring->data + pos, src, first);
+	if (length > first) {
+		memcpy(ring->data, src + first, length - first);
+	}
+	ring->len += length;
+	return 0;
+}
+
+static void ring_copy_out(const byte_ring_t *ring, size_t offset, uint8_t *dst, size_t length)
+{
+	size_t pos;
+	size_t first;
+
+	if (length == 0) {
+		return;
+	}
+	pos = ring->head + offset;
+	if (pos >= ring->cap) {
+		pos -= ring->cap;
+	}
+	first = ring->cap - pos;
+	if (first > length) {
+		first = length;
+	}
+	memcpy(dst, ring->data + pos, first);
+	if (length > first) {
+		memcpy(dst + first, ring->data, length - first);
+	}
+}
+
+static void ring_consume(byte_ring_t *ring, size_t length)
+{
+	if (length == 0) {
+		return;
+	}
+	if (length > ring->len) {
+		length = ring->len;
+	}
+	ring->head += length;
+	if (ring->head >= ring->cap) {
+		ring->head -= ring->cap;
+	}
+	ring->len -= length;
+}
+
+static int append_to_conn(sid_tcp_conn_t *conn, const uint8_t *data, size_t length)
+{
+	return ring_append(&conn->read_ring, data, length);
+}
+
+static int flush_tx_locked(sid_tcp_adapter_t *adapter)
+{
+	int rc;
+	if (adapter->tx_len == 0) {
+		return 0;
+	}
+	rc = sid_stream_write_all(adapter->tunnel, adapter->tx_buf, adapter->tx_len);
+	adapter->tx_len = 0;
+	return rc == 0 ? 0 : -1;
+}
+
+static int build_tcp_packet(const sid_tcp_adapter_t *adapter,
+                            const uint8_t dst_ip[16],
+                            uint16_t src_port,
+                            uint16_t dst_port,
+                            uint32_t seq,
+                            uint32_t ack,
+                            uint8_t flags,
+                            uint16_t window,
+                            const uint8_t *payload,
+                            size_t payload_len,
+                            uint8_t *packet,
+                            size_t *packet_len_out)
+{
+	size_t header_len = (flags & TCP_SYN) ? 24 : 20;
+	size_t total_len = 40 + header_len + payload_len;
 	uint8_t *tcp;
 	uint16_t csum;
 
-	if (flags & TCP_SYN) {
-		header_len = 24;
-	}
-	total_len = 40 + header_len + payload_len;
 	if (total_len > 65535) {
 		return -1;
 	}
-	packet = (uint8_t *)calloc(1, total_len);
-	if (!packet) {
-		return -1;
-	}
+	memset(packet, 0, 40 + header_len);
 	/* IPv6 header. */
 	packet[0] = 0x60;
 	write_be16(packet + 4, (uint16_t)(header_len + payload_len));
@@ -254,32 +368,59 @@ static int send_tcp_segment_raw(sid_tcp_adapter_t *adapter,
 	}
 	csum = tcp_checksum(adapter->client_ip, dst_ip, tcp, header_len + payload_len);
 	write_be16(tcp + 16, csum);
-	if (sid_stream_write_all(adapter->tunnel, packet, total_len) != 0) {
-		free(packet);
+	*packet_len_out = total_len;
+	return 0;
+}
+
+static int append_tcp_segment(sid_tcp_adapter_t *adapter,
+                              const uint8_t dst_ip[16],
+                              uint16_t src_port,
+                              uint16_t dst_port,
+                              uint32_t seq,
+                              uint32_t ack,
+                              uint8_t flags,
+                              uint16_t window,
+                              const uint8_t *payload,
+                              size_t payload_len)
+{
+	size_t total_len = 40 + ((flags & TCP_SYN) ? 24 : 20) + payload_len;
+	size_t built = 0;
+
+	if (total_len > 65535) {
 		return -1;
 	}
-	free(packet);
+	if (adapter->tx_len + total_len > TCP_TX_BATCH) {
+		if (flush_tx_locked(adapter) != 0) {
+			return -1;
+		}
+	}
+	if (build_tcp_packet(adapter, dst_ip, src_port, dst_port, seq, ack, flags, window,
+	                     payload, payload_len, adapter->tx_buf + adapter->tx_len, &built) != 0) {
+		return -1;
+	}
+	adapter->tx_len += built;
 	return 0;
 }
 
 static uint16_t conn_window(sid_tcp_conn_t *conn)
 {
-	/* An open receive window of 64 KiB; no window scaling is negotiated. */
-	(void)conn;
-	return 65535;
+	if (conn->read_ring.len >= 65535) {
+		return 0;
+	}
+	return (uint16_t)(65535 - conn->read_ring.len);
 }
 
 static int conn_send_ack(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn)
 {
-	return send_tcp_segment_raw(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
-	                            conn->snd_nxt, conn->rcv_nxt, TCP_ACK, conn_window(conn),
-	                            NULL, 0);
+	return append_tcp_segment(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
+	                          conn->snd_nxt, conn->rcv_nxt, TCP_ACK, conn_window(conn),
+	                          NULL, 0);
 }
 
 static int conn_send_syn(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn)
 {
-	return send_tcp_segment_raw(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
-	                            conn->iss, 0, TCP_SYN, conn_window(conn), NULL, 0);
+	return append_tcp_segment(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
+	                          conn->iss, 0, TCP_SYN, conn_window(conn), NULL, 0);
 }
 
 static int conn_send_data_segment(sid_tcp_adapter_t *adapter,
@@ -289,19 +430,12 @@ static int conn_send_data_segment(sid_tcp_adapter_t *adapter,
                                   size_t length,
                                   uint8_t flags)
 {
-	return send_tcp_segment_raw(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
-	                            seq, conn->rcv_nxt, (uint8_t)(flags | TCP_ACK), conn_window(conn),
-	                            data, length);
+	return append_tcp_segment(adapter, adapter->server_ip, conn->host_port, conn->peer_port,
+	                          seq, conn->rcv_nxt, (uint8_t)(flags | TCP_ACK), conn_window(conn),
+	                          data, length);
 }
 
-static void free_segment_payload(tcp_segment_t *segment)
-{
-	free(segment->data);
-	segment->data = NULL;
-	segment->length = 0;
-}
-
-static int queue_unacked(sid_tcp_conn_t *conn, uint32_t seq, const uint8_t *data, size_t length)
+static int queue_unacked(sid_tcp_conn_t *conn, uint32_t seq, size_t length)
 {
 	tcp_segment_t *segment;
 	if (conn->unacked_count >= TCP_MAX_UNACKED) {
@@ -309,13 +443,6 @@ static int queue_unacked(sid_tcp_conn_t *conn, uint32_t seq, const uint8_t *data
 	}
 	segment = &conn->unacked[conn->unacked_count];
 	segment->seq = seq;
-	segment->data = (uint8_t *)malloc(length ? length : 1);
-	if (!segment->data) {
-		return -1;
-	}
-	if (length) {
-		memcpy(segment->data, data, length);
-	}
 	segment->length = length;
 	segment->sent_ms = now_ms();
 	segment->retries = 0;
@@ -334,7 +461,9 @@ static void conn_fail(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn)
 static void process_ack(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn, uint32_t ack)
 {
 	int32_t diff = (int32_t)(ack - conn->snd_una);
+	uint32_t old_snd_una = conn->snd_una;
 	size_t i;
+	size_t keep = 0;
 
 	if (diff <= 0) {
 		return;
@@ -346,36 +475,32 @@ static void process_ack(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn, uint32
 	if (conn->state == TCP_STATE_SYN_SENT) {
 		return;
 	}
-	i = 0;
-	while (i < conn->unacked_count) {
-		tcp_segment_t *segment = &conn->unacked[i];
-		int32_t end_diff = (int32_t)(ack - (segment->seq + (uint32_t)segment->length));
+	for (i = 0; i < conn->unacked_count; i++) {
+		tcp_segment_t segment = conn->unacked[i];
+		int32_t end_diff = (int32_t)(ack - (segment.seq + (uint32_t)segment.length));
 		if (end_diff >= 0) {
-			conn->unacked_bytes -= segment->length;
-			free_segment_payload(segment);
-			memmove(&conn->unacked[i], &conn->unacked[i + 1],
-			        (conn->unacked_count - i - 1) * sizeof(tcp_segment_t));
-			conn->unacked_count--;
+			conn->unacked_bytes -= segment.length;
 			continue;
 		}
-		if ((int32_t)(ack - segment->seq) > 0) {
-			size_t acked = (size_t)(ack - segment->seq);
-			if (acked < segment->length) {
-				size_t remaining = segment->length - acked;
-				uint8_t *copy = (uint8_t *)malloc(remaining);
-				if (copy) {
-					memcpy(copy, segment->data + acked, remaining);
-					free(segment->data);
-					segment->data = copy;
-					segment->seq = ack;
-					conn->unacked_bytes -= acked;
-					segment->length = remaining;
-					segment->sent_ms = now_ms();
-					segment->retries = 0;
-				}
+		if ((int32_t)(ack - segment.seq) > 0) {
+			size_t acked = (size_t)(ack - segment.seq);
+			if (acked < segment.length) {
+				segment.length -= acked;
+				segment.seq = ack;
+				conn->unacked_bytes -= acked;
+				segment.sent_ms = now_ms();
+				segment.retries = 0;
 			}
 		}
-		i++;
+		conn->unacked[keep++] = segment;
+	}
+	conn->unacked_count = keep;
+	if (conn->write_ring.len > 0) {
+		size_t data_acked = (size_t)(ack - old_snd_una);
+		if (data_acked > conn->write_ring.len) {
+			data_acked = conn->write_ring.len;
+		}
+		ring_consume(&conn->write_ring, data_acked);
 	}
 	if (conn->fin_sent && conn->unacked_count == 0) {
 		conn->state = TCP_STATE_CLOSED;
@@ -514,11 +639,39 @@ static void process_tcp_packet(sid_tcp_adapter_t *adapter, const uint8_t *packet
 	if (conn->state == TCP_STATE_SYN_SENT) {
 		if ((flags & (TCP_SYN | TCP_ACK)) == (TCP_SYN | TCP_ACK)
 		    && ack == conn->iss + 1) {
+			uint16_t peer_mss = TCP_MSS;
+			size_t opt_len = header_len - 20;
+			const uint8_t *opt = tcp + 20;
+			while (opt_len > 0) {
+				if (opt[0] == 0) {
+					break;
+				}
+				if (opt[0] == 1) {
+					opt++;
+					opt_len--;
+					continue;
+				}
+				if (opt_len < 2 || opt[1] < 2 || opt[1] > opt_len) {
+					break;
+				}
+				if (opt[0] == 2 && opt[1] == 4) {
+					uint16_t value = read_be16(opt + 2);
+					if (value >= 536) {
+						peer_mss = value;
+					}
+					break;
+				}
+				opt += opt[1];
+				opt_len -= opt[1];
+			}
+			if (peer_mss > TCP_MAX_MSS_SEND) {
+				peer_mss = TCP_MAX_MSS_SEND;
+			}
 			conn->rcv_nxt = seq + 1;
 			conn->snd_una = ack;
 			conn->snd_nxt = ack;
 			conn->state = TCP_STATE_ESTABLISHED;
-			conn->peer_mss = TCP_MSS;
+			conn->peer_mss = peer_mss;
 			conn->ack_pending = 1;
 			pthread_cond_broadcast(&adapter->cond);
 		}
@@ -611,13 +764,84 @@ static void *reader_main(void *arg)
 	return NULL;
 }
 
+static void free_conn_contents(sid_tcp_conn_t *conn)
+{
+	size_t i;
+	for (i = 0; i < conn->reorder_count; i++) {
+		free(conn->reorder[i].data);
+		conn->reorder[i].data = NULL;
+	}
+	conn->reorder_count = 0;
+	conn->reorder_bytes = 0;
+	conn->unacked_count = 0;
+	conn->unacked_bytes = 0;
+	ring_free(&conn->read_ring);
+	ring_free(&conn->write_ring);
+}
+
+static void remove_active_conn_locked(sid_tcp_adapter_t *adapter, sid_tcp_conn_t *conn)
+{
+	sid_tcp_conn_t **link = &adapter->conns;
+	while (*link) {
+		if (*link == conn) {
+			*link = conn->next;
+			conn->next = NULL;
+			return;
+		}
+		link = &(*link)->next;
+	}
+}
+
+static void reap_conns_locked(sid_tcp_adapter_t *adapter)
+{
+	sid_tcp_conn_t **link = &adapter->conns;
+
+	while (*link) {
+		sid_tcp_conn_t *conn = *link;
+		if (conn->state == TCP_STATE_ERROR || conn->state == TCP_STATE_CLOSED) {
+			if (conn->write_ring.len > 0) {
+				ring_free(&conn->write_ring);
+			}
+			conn->unacked_count = 0;
+			conn->unacked_bytes = 0;
+			if (conn->read_ring.len == 0) {
+				*link = conn->next;
+				conn->next = NULL;
+				free_conn_contents(conn);
+				conn->dead_next = adapter->dead_conns;
+				adapter->dead_conns = conn;
+				continue;
+			}
+		}
+		link = &conn->next;
+	}
+}
+
+static int flush_or_fail(sid_tcp_adapter_t *adapter)
+{
+	sid_tcp_conn_t *conn;
+	if (flush_tx_locked(adapter) == 0) {
+		return 0;
+	}
+	for (conn = adapter->conns; conn; conn = conn->next) {
+		if (conn->state != TCP_STATE_CLOSED) {
+			conn->state = TCP_STATE_ERROR;
+		}
+		conn->closing = 1;
+	}
+	pthread_cond_broadcast(&adapter->cond);
+	return -1;
+}
+
 static void writer_tick(sid_tcp_adapter_t *adapter)
 {
 	sid_tcp_conn_t *conn;
 	uint64_t now = now_ms();
+	uint8_t segment_data[TCP_MAX_MSS_SEND];
 
 	for (conn = adapter->conns; conn; conn = conn->next) {
 		size_t i;
+		uint16_t mss;
 		if (conn->state == TCP_STATE_SYN_SENT) {
 			if (conn->syn_retries > 0 && now - conn->syn_sent_ms >= 500) {
 				if (conn->syn_retries > TCP_MAX_RETRIES) {
@@ -626,7 +850,9 @@ static void writer_tick(sid_tcp_adapter_t *adapter)
 				}
 				conn->syn_retries++;
 				conn->syn_sent_ms = now;
-				conn_send_syn(adapter, conn);
+				if (conn_send_syn(adapter, conn) != 0) {
+					conn_fail(adapter, conn);
+				}
 			}
 			continue;
 		}
@@ -635,10 +861,20 @@ static void writer_tick(sid_tcp_adapter_t *adapter)
 		}
 		if (conn->ack_pending && conn->state != TCP_STATE_SYN_SENT) {
 			conn->ack_pending = 0;
-			conn_send_ack(adapter, conn);
+			if (conn_send_ack(adapter, conn) != 0) {
+				conn_fail(adapter, conn);
+				continue;
+			}
 		}
 		if (conn->state != TCP_STATE_ESTABLISHED) {
 			continue;
+		}
+		mss = conn->peer_mss ? conn->peer_mss : TCP_MSS;
+		if (mss < 536) {
+			mss = 536;
+		}
+		if (mss > TCP_MAX_MSS_SEND) {
+			mss = TCP_MAX_MSS_SEND;
 		}
 		/* Retransmissions. */
 		for (i = 0; i < conn->unacked_count; i++) {
@@ -651,18 +887,41 @@ static void writer_tick(sid_tcp_adapter_t *adapter)
 				}
 				segment->retries++;
 				segment->sent_ms = now;
-				conn_send_data_segment(adapter, conn, segment->seq,
-				                       segment->data, segment->length, TCP_PSH);
+				if (segment->length == 0) {
+					if (conn_send_data_segment(adapter, conn, segment->seq, NULL, 0, TCP_FIN) != 0) {
+						conn_fail(adapter, conn);
+						break;
+					}
+				} else {
+					uint32_t offset = segment->seq - conn->snd_una;
+					if ((size_t)offset + segment->length > conn->write_ring.len) {
+						conn_fail(adapter, conn);
+						break;
+					}
+					ring_copy_out(&conn->write_ring, offset, segment_data, segment->length);
+					if (conn_send_data_segment(adapter, conn, segment->seq,
+					                           segment_data, segment->length, TCP_PSH) != 0) {
+						conn_fail(adapter, conn);
+						break;
+					}
+				}
 			}
 		}
 		if (conn->state != TCP_STATE_ESTABLISHED) {
 			continue;
 		}
 		/* New data. */
-		while (conn->write_len > 0 && conn->unacked_count < TCP_MAX_UNACKED) {
+		while (conn->unacked_count < TCP_MAX_UNACKED) {
+			uint32_t in_flight = conn->snd_nxt - conn->snd_una;
+			size_t unsent;
+			int32_t window_left;
 			uint32_t allowed;
 			size_t chunk;
-			int32_t window_left = (int32_t)conn->peer_window - (int32_t)(conn->snd_nxt - conn->snd_una);
+			if (conn->write_ring.len <= (size_t)in_flight) {
+				break;
+			}
+			unsent = conn->write_ring.len - (size_t)in_flight;
+			window_left = (int32_t)conn->peer_window - (int32_t)in_flight;
 			if (window_left <= 0) {
 				break;
 			}
@@ -673,30 +932,29 @@ static void writer_tick(sid_tcp_adapter_t *adapter)
 			if (allowed == 0) {
 				break;
 			}
-			chunk = conn->write_len < TCP_MSS ? conn->write_len : TCP_MSS;
+			chunk = unsent < (size_t)mss ? unsent : (size_t)mss;
 			if (chunk > allowed) {
 				chunk = allowed;
 			}
-			if (queue_unacked(conn, conn->snd_nxt, conn->write_buf, chunk) != 0) {
+			ring_copy_out(&conn->write_ring, in_flight, segment_data, chunk);
+			if (queue_unacked(conn, conn->snd_nxt, chunk) != 0) {
 				break;
 			}
-			if (conn_send_data_segment(adapter, conn, conn->snd_nxt, conn->write_buf,
+			if (conn_send_data_segment(adapter, conn, conn->snd_nxt, segment_data,
 			                           chunk, TCP_PSH) != 0) {
 				conn_fail(adapter, conn);
 				break;
 			}
 			conn->snd_nxt += (uint32_t)chunk;
-			conn->write_len -= chunk;
-			if (conn->write_len > 0) {
-				memmove(conn->write_buf, conn->write_buf + chunk, conn->write_len);
-			}
-			pthread_cond_broadcast(&adapter->cond);
 		}
-		if (conn->closing && !conn->fin_sent && conn->write_len == 0) {
+		if (conn->closing && !conn->fin_sent && conn->write_ring.len == 0) {
 			uint32_t fin_seq = conn->snd_nxt;
 			if (conn->unacked_count < TCP_MAX_UNACKED
-			    && queue_unacked(conn, fin_seq, NULL, 0) == 0) {
-				conn_send_data_segment(adapter, conn, fin_seq, NULL, 0, TCP_FIN);
+			    && queue_unacked(conn, fin_seq, 0) == 0) {
+				if (conn_send_data_segment(adapter, conn, fin_seq, NULL, 0, TCP_FIN) != 0) {
+					conn_fail(adapter, conn);
+					continue;
+				}
 				conn->snd_nxt += 1;
 				conn->fin_sent = 1;
 				if (conn->state != TCP_STATE_CLOSED) {
@@ -706,6 +964,10 @@ static void writer_tick(sid_tcp_adapter_t *adapter)
 			}
 		}
 	}
+	if (flush_or_fail(adapter) != 0) {
+		pthread_cond_broadcast(&adapter->cond);
+	}
+	reap_conns_locked(adapter);
 }
 
 static void *writer_main(void *arg)
@@ -716,7 +978,7 @@ static void *writer_main(void *arg)
 	while (!adapter->closing) {
 		struct timespec ts;
 		clock_gettime(CLOCK_REALTIME, &ts);
-		ts.tv_nsec += 10 * 1000 * 1000;
+		ts.tv_nsec += TCP_WRITER_IDLE_MS * 1000 * 1000;
 		if (ts.tv_nsec >= 1000000000L) {
 			ts.tv_sec++;
 			ts.tv_nsec -= 1000000000L;
@@ -743,6 +1005,11 @@ sid_error_t sid_tcp_adapter_new(sid_stream_t *tunnel,
 	if (!adapter) {
 		return sid_fail(SID_E_NO_MEMORY, "TCP adapter allocation failed");
 	}
+	adapter->tx_buf = (uint8_t *)malloc(TCP_TX_BATCH);
+	if (!adapter->tx_buf) {
+		free(adapter);
+		return sid_fail(SID_E_NO_MEMORY, "TCP adapter buffer allocation failed");
+	}
 	adapter->tunnel = tunnel;
 	memcpy(adapter->client_ip, client_ipv6, 16);
 	memcpy(adapter->server_ip, server_ipv6, 16);
@@ -751,6 +1018,7 @@ sid_error_t sid_tcp_adapter_new(sid_stream_t *tunnel,
 	if (pthread_create(&adapter->reader_thread, NULL, reader_main, adapter) != 0) {
 		pthread_mutex_destroy(&adapter->lock);
 		pthread_cond_destroy(&adapter->cond);
+		free(adapter->tx_buf);
 		free(adapter);
 		return sid_fail(SID_E_UNKNOWN, "could not start TCP reader thread");
 	}
@@ -765,25 +1033,13 @@ sid_error_t sid_tcp_adapter_new(sid_stream_t *tunnel,
 		}
 		pthread_mutex_destroy(&adapter->lock);
 		pthread_cond_destroy(&adapter->cond);
+		free(adapter->tx_buf);
 		free(adapter);
 		return sid_fail(SID_E_UNKNOWN, "could not start TCP writer thread");
 	}
 	adapter->threads_started = 1;
 	*out = adapter;
 	return SID_E_SUCCESS;
-}
-
-static void free_conn_contents(sid_tcp_conn_t *conn)
-{
-	size_t i;
-	for (i = 0; i < conn->unacked_count; i++) {
-		free(conn->unacked[i].data);
-	}
-	for (i = 0; i < conn->reorder_count; i++) {
-		free(conn->reorder[i].data);
-	}
-	free(conn->read_buf);
-	free(conn->write_buf);
 }
 
 void sid_tcp_adapter_free(sid_tcp_adapter_t *adapter)
@@ -813,6 +1069,11 @@ void sid_tcp_adapter_free(sid_tcp_adapter_t *adapter)
 		free_conn_contents(conn);
 		free(conn);
 	}
+	for (conn = adapter->dead_conns; conn; conn = next) {
+		next = conn->dead_next;
+		free(conn);
+	}
+	free(adapter->tx_buf);
 	pthread_mutex_destroy(&adapter->lock);
 	pthread_cond_destroy(&adapter->cond);
 	free(adapter);
@@ -857,7 +1118,11 @@ sid_error_t sid_tcp_connect(sid_tcp_adapter_t *adapter,
 	pthread_mutex_lock(&adapter->lock);
 	conn->next = adapter->conns;
 	adapter->conns = conn;
-	if (conn_send_syn(adapter, conn) != 0) {
+	if (conn_send_syn(adapter, conn) != 0 || flush_tx_locked(adapter) != 0) {
+		remove_active_conn_locked(adapter, conn);
+		free_conn_contents(conn);
+		free(conn);
+		pthread_cond_broadcast(&adapter->cond);
 		pthread_mutex_unlock(&adapter->lock);
 		return sid_fail(SID_E_IO, "could not send TCP SYN");
 	}
@@ -879,6 +1144,10 @@ sid_error_t sid_tcp_connect(sid_tcp_adapter_t *adapter,
 		pthread_cond_timedwait(&adapter->cond, &adapter->lock, &ts);
 	}
 	if (conn->state != TCP_STATE_ESTABLISHED) {
+		remove_active_conn_locked(adapter, conn);
+		free_conn_contents(conn);
+		free(conn);
+		pthread_cond_broadcast(&adapter->cond);
 		pthread_mutex_unlock(&adapter->lock);
 		return sid_fail(SID_E_TIMEOUT, "TCP connection to port %u failed", (unsigned)port);
 	}
@@ -904,24 +1173,20 @@ ssize_t sid_tcp_write(sid_tcp_conn_t *conn, const void *buffer, size_t length)
 			pthread_mutex_unlock(&adapter->lock);
 			return -1;
 		}
-		pending = conn->write_len;
+		pending = conn->write_ring.len;
 		if (pending < TCP_SEND_WINDOW) {
 			size_t chunk = length - done;
 			if (pending + chunk > TCP_SEND_WINDOW) {
 				chunk = TCP_SEND_WINDOW - pending;
 			}
-			if (reserve_buffer(&conn->write_buf, &conn->write_cap,
-			                   conn->write_len + chunk) != 0) {
+			if (ring_append(&conn->write_ring, data + done, chunk) != 0) {
 				pthread_mutex_unlock(&adapter->lock);
 				return -1;
 			}
-			memcpy(conn->write_buf + conn->write_len, data + done, chunk);
-			conn->write_len += chunk;
 			done += chunk;
 			pthread_cond_broadcast(&adapter->cond);
 			continue;
 		}
-		/* Wait for the writer to drain the buffer. */
 		{
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
@@ -950,7 +1215,7 @@ ssize_t sid_tcp_read(sid_tcp_conn_t *conn, void *buffer, size_t length)
 	}
 	adapter = conn->adapter;
 	pthread_mutex_lock(&adapter->lock);
-	while (conn->read_len == 0) {
+	while (conn->read_ring.len == 0) {
 		if (conn->state == TCP_STATE_ERROR || conn->state == TCP_STATE_CLOSED) {
 			pthread_mutex_unlock(&adapter->lock);
 			return conn->state == TCP_STATE_ERROR ? -1 : 0;
@@ -958,12 +1223,9 @@ ssize_t sid_tcp_read(sid_tcp_conn_t *conn, void *buffer, size_t length)
 		pthread_cond_wait(&adapter->cond, &adapter->lock);
 	}
 	{
-		size_t take = conn->read_len < length ? conn->read_len : length;
-		memcpy(out, conn->read_buf, take);
-		if (take < conn->read_len) {
-			memmove(conn->read_buf, conn->read_buf + take, conn->read_len - take);
-		}
-		conn->read_len -= take;
+		size_t take = conn->read_ring.len < length ? conn->read_ring.len : length;
+		ring_copy_out(&conn->read_ring, 0, out, take);
+		ring_consume(&conn->read_ring, take);
 		pthread_cond_broadcast(&adapter->cond);
 		pthread_mutex_unlock(&adapter->lock);
 		return (ssize_t)take;

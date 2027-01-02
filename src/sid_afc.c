@@ -15,7 +15,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define SID_AFC_CHUNK (256u * 1024u)
+#define SID_AFC_CHUNK (1024u * 1024u)
 
 #if defined(_WIN32)
 #include <direct.h>
@@ -29,7 +29,18 @@ struct sid_afc {
 	afc_client_t client;
 	house_arrest_client_t house_arrest;
 	sid_guard_t guard;
+	char *io_buffer;
 };
+
+/* Shared per-handle transfer buffer. Every transfer entry point holds the
+ * recursive guard mutex for its whole duration, so nested calls never overlap. */
+static char *sid_afc_io_buffer(sid_afc_t *afc)
+{
+	if (!afc->io_buffer) {
+		afc->io_buffer = (char *)malloc(SID_AFC_CHUNK);
+	}
+	return afc->io_buffer;
+}
 
 struct sid_transfer {
 	sid_progress_cb_t progress;
@@ -116,6 +127,7 @@ void sid_afc_free(sid_afc_t *afc)
 		house_arrest_client_free(afc->house_arrest);
 	}
 	sid_guard_destroy(&afc->guard);
+	free(afc->io_buffer);
 	free(afc);
 }
 
@@ -303,18 +315,23 @@ sid_error_t sid_afc_read_to_file(sid_afc_t *afc,
 	FILE *output;
 	afc_error_t error;
 	sid_error_t result;
-	char buffer[SID_AFC_CHUNK];
+	char *buffer;
 
 	if (!afc || !path || !local_path) {
 		return sid_fail(SID_E_INVALID_ARG, "sid_afc_read_to_file: invalid argument");
 	}
 	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
+	buffer = sid_afc_io_buffer(afc);
+	if (!buffer) {
+		return sid_fail(SID_E_NO_MEMORY, "AFC read buffer allocation failed");
+	}
+
 	output = fopen(local_path, "wb");
 	if (!output) {
 		return sid_fail(SID_E_IO, "could not create %s: %s", local_path, strerror(errno));
 	}
-	setvbuf(output, NULL, _IOFBF, SID_AFC_CHUNK);
+	setvbuf(output, NULL, _IONBF, 0);
 
 	result = afc_open(afc->client, path, AFC_FOPEN_RDONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -325,7 +342,7 @@ sid_error_t sid_afc_read_to_file(sid_afc_t *afc,
 	for (;;) {
 		uint32_t received = 0;
 
-		error = afc_file_read(afc->client, handle, buffer, sizeof(buffer), &received);
+		error = afc_file_read(afc->client, handle, buffer, SID_AFC_CHUNK, &received);
 		if (error != AFC_E_SUCCESS) {
 			afc_file_close(afc->client, handle);
 			fclose(output);
@@ -356,7 +373,7 @@ sid_error_t sid_afc_write_from_file(sid_afc_t *afc,
 	FILE *input;
 	afc_error_t error;
 	sid_error_t result;
-	char buffer[SID_AFC_CHUNK];
+	char *buffer;
 	size_t received;
 
 	if (!afc || !path || !local_path) {
@@ -364,11 +381,16 @@ sid_error_t sid_afc_write_from_file(sid_afc_t *afc,
 	}
 	SID_GUARD_ACQUIRE(afc->guard, sid_fail(SID_E_INVALID_ARG, "AFC connection is closed"));
 
+	buffer = sid_afc_io_buffer(afc);
+	if (!buffer) {
+		return sid_fail(SID_E_NO_MEMORY, "AFC write buffer allocation failed");
+	}
+
 	input = fopen(local_path, "rb");
 	if (!input) {
 		return sid_fail(SID_E_IO, "could not open %s: %s", local_path, strerror(errno));
 	}
-	setvbuf(input, NULL, _IOFBF, SID_AFC_CHUNK);
+	setvbuf(input, NULL, _IONBF, 0);
 
 	result = afc_open(afc->client, path, AFC_FOPEN_WRONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -376,7 +398,7 @@ sid_error_t sid_afc_write_from_file(sid_afc_t *afc,
 		return result;
 	}
 
-	while ((received = fread(buffer, 1, sizeof(buffer), input)) > 0) {
+	while ((received = fread(buffer, 1, SID_AFC_CHUNK, input)) > 0) {
 		uint32_t written = 0;
 
 		error = afc_file_write(afc->client, handle, buffer, (uint32_t)received, &written);
@@ -671,14 +693,19 @@ static sid_error_t push_file(sid_afc_t *afc,
 	FILE *input;
 	afc_error_t error;
 	sid_error_t result;
-	char buffer[SID_AFC_CHUNK];
+	char *buffer;
 	size_t received;
+
+	buffer = sid_afc_io_buffer(afc);
+	if (!buffer) {
+		return sid_fail(SID_E_NO_MEMORY, "AFC write buffer allocation failed");
+	}
 
 	input = fopen(local_path, "rb");
 	if (!input) {
 		return sid_fail(SID_E_IO, "could not open %s: %s", local_path, strerror(errno));
 	}
-	setvbuf(input, NULL, _IOFBF, SID_AFC_CHUNK);
+	setvbuf(input, NULL, _IONBF, 0);
 
 	result = afc_open(afc->client, remote_path, AFC_FOPEN_WRONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -686,7 +713,7 @@ static sid_error_t push_file(sid_afc_t *afc,
 		return result;
 	}
 
-	while ((received = fread(buffer, 1, sizeof(buffer), input)) > 0) {
+	while ((received = fread(buffer, 1, SID_AFC_CHUNK, input)) > 0) {
 		uint32_t written = 0;
 
 		error = afc_file_write(afc->client, handle, buffer, (uint32_t)received, &written);
@@ -777,13 +804,18 @@ static sid_error_t pull_file(sid_afc_t *afc,
 	FILE *output;
 	afc_error_t error;
 	sid_error_t result;
-	char buffer[SID_AFC_CHUNK];
+	char *buffer;
+
+	buffer = sid_afc_io_buffer(afc);
+	if (!buffer) {
+		return sid_fail(SID_E_NO_MEMORY, "AFC read buffer allocation failed");
+	}
 
 	output = fopen(local_path, "wb");
 	if (!output) {
 		return sid_fail(SID_E_IO, "could not create %s: %s", local_path, strerror(errno));
 	}
-	setvbuf(output, NULL, _IOFBF, SID_AFC_CHUNK);
+	setvbuf(output, NULL, _IONBF, 0);
 
 	result = afc_open(afc->client, remote_path, AFC_FOPEN_RDONLY, &handle);
 	if (result != SID_E_SUCCESS) {
@@ -794,7 +826,7 @@ static sid_error_t pull_file(sid_afc_t *afc,
 	for (;;) {
 		uint32_t received = 0;
 
-		error = afc_file_read(afc->client, handle, buffer, sizeof(buffer), &received);
+		error = afc_file_read(afc->client, handle, buffer, SID_AFC_CHUNK, &received);
 		if (error != AFC_E_SUCCESS) {
 			afc_file_close(afc->client, handle);
 			fclose(output);

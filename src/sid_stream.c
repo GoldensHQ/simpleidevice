@@ -233,12 +233,17 @@ static int connect_fd(int fd, const struct sockaddr *address, sid_socklen_t addr
 static void tune_socket(int fd)
 {
 	int one = 1;
+	int buf_size = 1024 * 1024;
 #ifdef _WIN32
 	setsockopt((SOCKET)fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
 	setsockopt((SOCKET)fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&one, sizeof(one));
+	setsockopt((SOCKET)fd, SOL_SOCKET, SO_SNDBUF, (const char *)&buf_size, sizeof(buf_size));
+	setsockopt((SOCKET)fd, SOL_SOCKET, SO_RCVBUF, (const char *)&buf_size, sizeof(buf_size));
 #else
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buf_size, sizeof(buf_size));
+	setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buf_size, sizeof(buf_size));
 #endif
 }
 
@@ -503,7 +508,7 @@ static int tls_write(sid_stream_t *stream, const void *buffer, size_t length)
 
 	pthread_mutex_lock(&tls->write_lock);
 	while (done < length) {
-		int chunk = (int)((length - done) > 16384 ? 16384 : (length - done));
+		int chunk = (int)((length - done) > 65536 ? 65536 : (length - done));
 		int result;
 		int err;
 		int saved_errno;
